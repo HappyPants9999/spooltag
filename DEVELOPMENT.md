@@ -38,6 +38,7 @@ docker run --rm -p 8090:8000 -v "$PWD/data:/data" spooltag:dev
 | `app/service.py` | What a scan does: assign to a Klipper tool or AMS slot, store, clear, "one place per spool" |
 | `app/clients.py` | Spoolman, Moonraker and Bambuddy API clients; the `lane_data` record format |
 | `app/store.py` | SQLite database: settings, printers, locations, per-device pending scans, sessions, log |
+| `app/intake.py` | The Add spools page (`/intake`): its JSON API, the page, and its script (`INTAKE_JS`, served as `/static/intake.js`) that reads the TD-1 with Web Serial |
 | `app/pages.py` | HTML pages. One shared `page()` head, CSS, and the only script (`APP_JS`, served as `/static/app.js`) |
 | `app/websec.py` | Host allowlist, cross-site request checks, security headers, device cookie |
 | `app/auth.py` | Optional admin password: scrypt hashing, sessions, login rate limit |
@@ -47,7 +48,7 @@ docker run --rm -p 8090:8000 -v "$PWD/data:/data" spooltag:dev
 | `app/admin.py` | `python -m app.admin reset-password` / `set-password` |
 | `app/config.py` | Settings and environment variables |
 | `app/static/` | Favicon and web-app icons, served from the site root |
-| `tests/` | `test_app.py` (scanning and integrations, with simulated services), `test_security.py`, `test_backup.py`, `test_icons.py` |
+| `tests/` | `test_app.py` (scanning and integrations, with simulated services), `test_intake.py` (Add spools, with a simulated Spoolman), `test_security.py`, `test_backup.py`, `test_icons.py` |
 
 ## Tests
 
@@ -64,7 +65,7 @@ A few tests only run as root (the entrypoint's ownership change) or only as a no
 
 Keep these intact when changing things; tests check most of them.
 
-- **No inline JavaScript or event-handler attributes.** The Content-Security-Policy allows scripts only from `/static/app.js`. Confirm dialogs use `data-confirm`.
+- **No inline JavaScript or event-handler attributes.** The Content-Security-Policy allows scripts only from spooltag itself (`/static/app.js`, `/static/intake.js`), and `fetch()` only back to spooltag (`connect-src 'self'`). The intake script places names from Spoolman with `textContent`, never as HTML. Confirm dialogs use `data-confirm`.
 - **Escape everything** placed in HTML with `html.escape`, including names from Spoolman and the database.
 - **G-code gets numbers only.** Spooltag sends just `SAVE_VARIABLE` and `SET_GCODE_VARIABLE`, built from integers.
 - **Outgoing HTTP goes through the shared client.** It's the one wrapped in `GuardedTransport`, with `trust_env=False`; don't create other `httpx` clients.

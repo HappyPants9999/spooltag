@@ -38,6 +38,13 @@ label{display:block;margin:.5em 0 .2em;font-size:.9rem;color:var(--dim)}label.ch
 code{overflow-wrap:anywhere;font-size:.85rem}
 details summary{cursor:pointer;color:var(--accent)}
 table{border-collapse:collapse;width:100%;font-size:.9rem}td{padding:4px 6px;border-top:1px solid var(--line);vertical-align:top}
+[hidden]{display:none!important}
+.tabs{display:flex;gap:8px;margin:14px 0 4px}
+pre.log{max-height:12em;overflow:auto;font-size:.8rem;background:var(--bg);padding:6px;border-radius:8px;margin:.4em 0 0}
+.dbres{display:flex;flex-direction:column;gap:4px;margin-top:6px;max-height:16em;overflow:auto}
+.dbres button,button.pick,#fil-suggest button{text-align:left}
+button.pick{display:block;width:100%;margin:6px 0;padding:10px}button.pick.on{border-color:var(--accent)}
+#fil-suggest button{margin:0 0 8px}
 """
 
 
@@ -66,13 +73,16 @@ ICON_LINKS = ('<link rel="icon" type="image/png" href="/favicon-96x96.png" sizes
               '<link rel="manifest" href="/site.webmanifest">')
 
 
-def page(title: str, body: str, refresh: Optional[int] = None) -> str:
+def page(title: str, body: str, refresh: Optional[int] = None, script: str = "") -> str:
+    """`script`: an extra same-origin script path (e.g. /static/intake.js); never user data."""
     meta = f'<meta http-equiv="refresh" content="{refresh}">' if refresh else ""
+    extra = f'<script src="{escape(script)}" defer></script>' if script else ""
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">{meta}'
             f'<title>{escape(title)}</title>{ICON_LINKS}<style>{CSS}</style>'
-            f'<script src="/static/app.js" defer></script></head><body><main>'
-            f'<nav><a href="/">Status</a><a href="/tags">Tags</a><a href="/settings">Settings</a></nav>'
+            f'<script src="/static/app.js" defer></script>{extra}</head><body><main>'
+            f'<nav><a href="/">Status</a><a href="/tags">Tags</a><a href="/intake">Add spools</a>'
+            f'<a href="/settings">Settings</a></nav>'
             f'{body}</main></body></html>')
 
 
@@ -212,7 +222,7 @@ def qr_svg(url: str) -> str:
     return segno.make(url, error="m").svg_inline(scale=3, border=2, dark="#000", light="#fff")
 
 
-def _tag_card(url: str, title: str, sub: str = "", q: str = "") -> str:
+def tag_card(url: str, title: str, sub: str = "", q: str = "") -> str:
     qattr = f' data-q="{escape(q)}"' if q else ""
     return (f'<div class="card tag"{qattr}>{qr_svg(url)}<div><b>{title}</b>'
             f'{"<br><span class=dim>" + sub + "</span>" if sub else ""}<br><code>{escape(url)}</code>'
@@ -228,16 +238,16 @@ def tags(base: str, printers: list[Printer], locations: list[Location], spools: 
              '<p class="dim" style="margin:.5em 0 0">Tool and storage tags are written once; spool tags '
              'whenever a box gets a new spool.</p></div>']
     for p in printers:
-        cards = "".join(_tag_card(f"{base}/t/{p.slug}/{t}", f"{escape(p.name)} {escape(p.tool_label(t))}")
+        cards = "".join(tag_card(f"{base}/t/{p.slug}/{t}", f"{escape(p.name)} {escape(p.tool_label(t))}")
                         for t in p.tool_numbers())
         what = "AMS slot" if p.is_ams else "tool"
         parts.append(f'<h2>{escape(p.name)}</h2><details open><summary>{p.num_tools} {what} tag'
                      f'{"" if p.num_tools == 1 else "s"}</summary>{cards}</details>')
     if locations:
-        cards = "".join(_tag_card(f"{base}/l/{l.slug}", escape(l.name)) for l in locations)
+        cards = "".join(tag_card(f"{base}/l/{l.slug}", escape(l.name)) for l in locations)
         parts.append(f'<h2>Storage</h2>{cards}')
     spool_cards = "".join(
-        _tag_card(f"{base}/s/{s['id']}",
+        tag_card(f"{base}/s/{s['id']}",
                   f'{swatch((s.get("filament") or {}).get("color_hex"))}#{s["id"]} {escape(spool_label(s))}',
                   escape(s.get("location") or ""),
                   (spool_label(s) + " " + str(s["id"]) + " " + (s.get("location") or "")).lower())

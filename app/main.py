@@ -15,6 +15,7 @@ Pages
   GET  /locations/{location}      what's stored in a location
   GET  /tags                      tag URLs + QR codes
   GET  /settings                  general settings, printers, storage, admin password (admin)
+  GET  /intake                    add spools to Spoolman, with BTT TD-1 readings (admin; intake.py)
   GET  /login                     only when an admin password is set
 """
 import os
@@ -30,7 +31,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.datastructures import UploadFile
 
-from . import backup, pages
+from . import backup, intake, pages
 from .auth import (HASH_KEY, MIN_LENGTH, SESSION_COOKIE, SESSION_DAYS, LoginLimiter, hash_password, is_admin,
                    new_session, password_set, safe_next, token_hash, verify_password)
 from .clients import Spoolman
@@ -629,6 +630,11 @@ def create_app(settings: Optional[Settings] = None,
             await form.close()
             if upload_path and os.path.exists(upload_path):
                 os.remove(upload_path)
+
+    # Intake: add spools and TD-1 readings (see intake.py) ----------------------------------
+
+    intake.register(app, lambda r: svc(r).spoolman, lambda r: svc(r).store,
+                    lambda r: settings.base_url or str(r.base_url).rstrip("/"), admin)
 
     @app.get("/healthz", response_class=PlainTextResponse)
     async def healthz():

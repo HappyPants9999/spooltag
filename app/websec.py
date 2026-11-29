@@ -19,7 +19,8 @@ from fastapi import Request
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
-CSP = ("default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; "
+# connect-src 'self': the intake page's fetch() calls go to spooltag itself and nowhere else.
+CSP = ("default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; "
        "manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 SECURITY_HEADERS = {
     "Content-Security-Policy": CSP,

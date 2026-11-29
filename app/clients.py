@@ -30,6 +30,84 @@ class Spoolman:
         r = await self.client.patch(f"{self.base}/api/v1/spool/{spool_id}", json={"location": location})
         r.raise_for_status()
 
+    # Used by the intake page (adding spools, TD-1 readings) ------------------------------
+
+    async def _json(self, method: str, path: str, **kw) -> Any:
+        r = await self.client.request(method, f"{self.base}{path}", **kw)
+        if r.status_code >= 400:
+            raise SpoolmanError(r.status_code, _message(r))
+        return r.json()
+
+    async def vendors(self) -> list[dict]:
+        return await self._json("GET", "/api/v1/vendor")
+
+    async def create_vendor(self, name: str) -> dict:
+        return await self._json("POST", "/api/v1/vendor", json={"name": name})
+
+    async def filaments(self) -> list[dict]:
+        return await self._json("GET", "/api/v1/filament")
+
+    async def filament(self, filament_id: int) -> dict:
+        return await self._json("GET", f"/api/v1/filament/{filament_id}")
+
+    async def create_filament(self, data: dict) -> dict:
+        return await self._json("POST", "/api/v1/filament", json=data)
+
+    async def update_filament(self, filament_id: int, data: dict) -> dict:
+        """PATCH; an "extra" dict only replaces the keys it names (Spoolman keeps the others)."""
+        return await self._json("PATCH", f"/api/v1/filament/{filament_id}", json=data)
+
+    async def create_spool(self, data: dict) -> dict:
+        return await self._json("POST", "/api/v1/spool", json=data)
+
+    async def fields(self, entity: str) -> list[dict]:
+        return await self._json("GET", f"/api/v1/field/{entity}")
+
+    async def create_field(self, entity: str, key: str, data: dict) -> list[dict]:
+        return await self._json("POST", f"/api/v1/field/{entity}/{key}", json=data)
+
+    async def external_materials(self) -> list[dict]:
+        return await self._json("GET", "/api/v1/external/material")
+
+    async def search_external(self, query: str, limit: int = 30) -> list[dict]:
+        """SpoolmanDB, Spoolman's community filament catalogue. Spoolman 0.27+ searches it
+        server-side; older versions only serve the whole catalogue, so filter that here."""
+        r = await self.client.get(f"{self.base}/api/v1/external/filament/search",
+                                  params={"query": query, "limit": limit})
+        if r.status_code not in (404, 405, 422):
+            if r.status_code >= 400:
+                raise SpoolmanError(r.status_code, _message(r))
+            return r.json()
+        words = query.lower().split()
+        everything = await self._json("GET", "/api/v1/external/filament", timeout=30.0)
+        hits = [f for f in everything
+                if all(w in f"{f.get('manufacturer', '')} {f.get('name', '')} {f.get('material', '')}".lower()
+                       for w in words)]
+        return hits[:limit]
+
+
+class SpoolmanError(Exception):
+    """Spoolman refused a request; `message` is Spoolman's own explanation when it gave one."""
+
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+def _message(r: httpx.Response) -> str:
+    try:
+        body = r.json()
+    except ValueError:
+        return f"HTTP {r.status_code}"
+    if isinstance(body, dict):
+        msg = body.get("message") or body.get("detail")
+        if isinstance(msg, list):   # FastAPI validation errors
+            msg = "; ".join(str(m.get("msg", m)) if isinstance(m, dict) else str(m) for m in msg)
+        if msg:
+            return str(msg)[:300]
+    return f"HTTP {r.status_code}"
+
 
 class Moonraker:
     def __init__(self, client: httpx.AsyncClient, base_url: str, api_key: str = ""):
