@@ -144,7 +144,8 @@ def test_csp_not_weakened(env):
     client, _ = env
     csp = client.get("/").headers["content-security-policy"]
     directives = dict(d.strip().split(" ", 1) for d in csp.split(";"))
-    assert directives == {"default-src": "'none'", "script-src": "'self'", "style-src": "'unsafe-inline'",
+    assert directives == {"default-src": "'none'", "script-src": "'self'", "connect-src": "'self'",
+                          "style-src": "'unsafe-inline'",
                           "img-src": "'self' data:", "manifest-src": "'self'", "form-action": "'self'",
                           "frame-ancestors": "'none'", "base-uri": "'none'"}
 

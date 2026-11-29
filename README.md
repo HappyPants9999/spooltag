@@ -25,6 +25,7 @@ When you scan a spool and then a tool, Spooltag:
 - [Using Spooltag](#using-spooltag)
 - [Optional: OrcaSlicer and PipSpool Integration](#optional-orcaslicer-and-pipspool-integration)
 - [Bambu AMS via Bambuddy](#bambu-ams-via-bambuddy)
+- [Adding spools and TD-1 readings](#adding-spools-and-td-1-readings)
 - [Configuration](#configuration)
 - [Backup, restore and moving servers](#backup-restore-and-moving-servers)
 - [Upgrading](#upgrading)
@@ -136,6 +137,7 @@ Open **Tags** (`/tags`) and write one tag for each tool, AMS slot and storage lo
 |---|---|
 | **Status** (`/`) | Each printer's tools or AMS slots with the loaded spool, its colour and a **Clear** button; storage locations with spool counts; recent scans. Refreshes every 30 seconds. |
 | **Tags** (`/tags`) | The address and QR code of every tool, AMS slot, storage location and Spoolman spool, each with a **Copy URL** button and a filter box for spools. |
+| **Add spools** (`/intake`) | Add spools to Spoolman (new vendor and filament if needed, with a SpoolmanDB lookup) and save BTT TD-1 / TD1S readings. See [Adding spools and TD-1 readings](#adding-spools-and-td-1-readings). |
 | **Settings** (`/settings`) | General settings, printers, storage locations, admin password, backup & restore. |
 | `/locations/<id>` | The spools stored in one location. Scanning a storage tag on its own shows the same list. |
 
@@ -249,6 +251,31 @@ When you scan a spool and an AMS slot, Spooltag asks Bambuddy to assign that Spo
 **Load the spool into the AMS before you scan.** If the printer reports the slot as empty, Bambuddy saves the assignment but doesn't configure the slot.
 
 If Bambuddy is unreachable, Klipper loads and storage scans still work; the Status page notes that the AMS couldn't be checked.
+
+## Adding spools and TD-1 readings
+
+The **Add spools** page (`/intake`) adds spools to Spoolman and records readings from a [BTT TD-1 / TD1S](https://biqu.equipment/) filament tester: **TD** (transmission distance, the value HueForge uses) and the measured colour. It needs the admin login if you've set a password.
+
+**What you need**
+
+- **Chrome or Edge on a computer**, with the TD-1 plugged in by USB. The page reads it with the browser's Web Serial API, which Firefox, Safari and every Android browser lack. You can still type TD and colour by hand in any browser.
+- **Spooltag opened over HTTPS** (or on `localhost`). Browsers only allow Web Serial on secure pages, so put Spooltag behind an HTTPS reverse proxy first (see [Recommended deployment](#recommended-deployment)).
+- A Spoolman **filament** extra field with the key `td` (type *Float*, unit `mm`). If it's missing, the page offers a button that creates it.
+
+**How Spoolman organises spools:** a *vendor* (Bambu Lab, VOXELPLA) has *filaments* (one product in one colour, e.g. "PLA Basic Jade White"), and each physical roll is a *spool* of a filament. Two rolls of the same product are two spools of one filament. TD is a property of the product and colour, so it's saved on the **filament**.
+
+**Connecting the TD-1:** click **Connect TD-1** and pick the device. Chrome remembers it, so next time the page reconnects by itself. Each reading fills the TD and colour boxes; tick **Hold this reading** to stop new readings replacing it. **TD-1 raw output** shows exactly what the device sends. Spooltag reads lines whose last two comma-separated fields are the TD value and a six-digit hex colour, at 115200 baud (the format [td1_browser](https://github.com/Digicrat/td1_browser) uses). If a firmware update changes the format, the raw output shows the new one.
+
+**Adding a spool** (the **Add spool** tab):
+
+1. **Vendor:** pick one from Spoolman, or **+ New vendor…**.
+2. **Filament:** pick an existing filament of that vendor (another roll of something you already have), or **+ New filament…**. When the reading's colour and TD are close to an existing filament, the page suggests it, so a second roll doesn't create a duplicate. For a new filament, type in the **SpoolmanDB** box to search Spoolman's community catalogue; picking a result fills in the name, material, density, weights and temperatures (and the vendor, if you hadn't picked one). The colour comes from the TD-1 reading unless you choose **Use the catalogue colour instead**. Density fills in from the material if you type it yourself.
+3. **Spool:** remaining weight (empty means a full roll), how many rolls, a Spooltag storage location, lot number and comment.
+4. **Add spool.** Spooltag creates the vendor and filament if they're new (with `td` on the filament), then the spool(s), and shows each new spool's tag URL and QR code so you can write its NFC tag straight away. **Add another roll of this filament** starts the next one with the same filament.
+
+For an existing filament, **Save this TD reading on the filament** (ticked by default) updates its TD with the new reading.
+
+**Updating an existing spool** (the **Update existing spool** tab): search for the spool, take a reading, and compare the values in Spoolman with the measured ones. Tick what to save (TD is ticked by default; colour isn't, because vendor colours are often more accurate than a measurement) and click **Save to filament**. If other spools share that filament, the page says so: they get the new values too.
 
 ## Configuration
 
@@ -439,6 +466,7 @@ The message says why. Only Spooltag backup files (or a `spooltag.db` from an old
 | Bambu AMS via Bambuddy | Yes, against a simulated Bambuddy API | Not yet verified with an AMS |
 | OrcaSlicer filament sync and PipSpool Slot Sync | Not part of Spooltag's tests | Not yet verified end to end |
 | NFC tag taps on Android and iOS | Simulated with the headers those browsers send | Not yet verified on phones |
+| Adding spools, SpoolmanDB lookup, saving TD and colour | Yes, against a simulated Spoolman; the page in Chrome with a simulated TD-1 | Not yet verified with a TD-1 / TD1S |
 | Security protections, backup/restore, container start-up | Yes, including a real container started on every build | Not applicable |
 
 Reports from real setups are very welcome. See [Contributing and support](#contributing-and-support).
