@@ -401,7 +401,7 @@ def added_page(base: str, spools: list[dict], error: str) -> str:
     cards = "".join(
         pages.tag_card(f"{base}/s/{s['id']}",
                        f'{pages.swatch((s.get("filament") or {}).get("color_hex"))}#{s["id"]} {escape(spool_label(s))}',
-                       escape(s.get("location") or ""))
+                       escape(s.get("location") or ""), label=f"/label/s/{s['id']}")
         for s in spools)
     fid = (spools[0].get("filament") or {}).get("id") if spools else None
     again = (f'<a href="/intake?filament={fid}"><button class="primary">Add another roll of this filament</button></a> '
