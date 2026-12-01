@@ -13,6 +13,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from app import pages
 from app import auth
 from app.netguard import GuardedTransport, check_url, classify
 from app.store import Store
@@ -205,7 +206,7 @@ def test_names_cannot_inject_script(env):
         page = client.get(url).text
         assert "<script>alert" not in page
         assert not re.search(r"<[a-z]+\b[^>]*\son[a-z]+\s*=", page), "event-handler attribute in markup"
-        assert re.findall(r"<script[^>]*>", page) == ['<script src="/static/app.js" defer>']
+        assert re.findall(r"<script[^>]*>", page) == [f'<script src="{pages.APP_JS_URL}" defer>']
     page = client.get("/settings").text
     assert 'data-confirm="Remove Box&#x27;);alert(document.domain);(&#x27;&quot;&gt;&lt;script&gt;' in page
 

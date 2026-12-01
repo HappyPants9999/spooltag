@@ -34,7 +34,7 @@ from starlette.datastructures import UploadFile
 from . import backup, intake, pages
 from .auth import (HASH_KEY, MIN_LENGTH, SESSION_COOKIE, SESSION_DAYS, LoginLimiter, hash_password, is_admin,
                    new_session, password_set, safe_next, token_hash, verify_password)
-from .clients import Spoolman
+from .clients import Spoolman, material_and_name
 from .config import Settings, load_settings, split_hosts, valid_timezone
 from .netguard import GuardedTransport, Resolver, check_url, system_resolve, url_shape_error
 from .service import Service
@@ -310,7 +310,7 @@ def create_app(settings: Optional[Settings] = None,
     @app.get("/static/app.js")
     async def app_js():
         return Response(pages.APP_JS, media_type="text/javascript",
-                        headers={"Cache-Control": "max-age=3600"})
+                        headers={"Cache-Control": "max-age=86400"})
 
     @app.get("/", response_class=HTMLResponse)
     async def status(request: Request):
@@ -374,12 +374,8 @@ def create_app(settings: Optional[Settings] = None,
         if spool is None:
             return HTMLResponse(pages.message("Label", f"Spoolman has no spool #{spool_id}."), 404)
         fil = spool.get("filament") or {}
-        name = fil.get("name") or ""
-        material = fil.get("material") or ""
-        if name.casefold() == material.casefold():
-            name = ""
         td = intake.td_value(fil)
-        lines = [(fil.get("vendor") or {}).get("name") or "", f"{material} {name}".strip(),
+        lines = [(fil.get("vendor") or {}).get("name") or "", material_and_name(fil),
                  f"TD {td:g}" if td is not None else ""]
         return HTMLResponse(pages.label_page(f"{tag_base(request)}/s/{spool_id}", f"#{spool_id}", lines,
                                              fil.get("color_hex")))
