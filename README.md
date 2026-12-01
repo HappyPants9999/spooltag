@@ -136,7 +136,7 @@ Open **Tags** (`/tags`) and write one tag for each tool, AMS slot and storage lo
 | Page | What it shows |
 |---|---|
 | **Status** (`/`) | Each printer's tools or AMS slots with the loaded spool, its colour and a **Clear** button; storage locations with spool counts; recent scans. Refreshes every 30 seconds. |
-| **Tags** (`/tags`) | The address and QR code of every tool, AMS slot, storage location and Spoolman spool, each with a **Copy URL** button and a filter box for spools. |
+| **Tags** (`/tags`) | The address and QR code of every tool, AMS slot, storage location and Spoolman spool, each with **Copy URL** and **Print label** buttons, and a filter box for spools. |
 | **Add spools** (`/intake`) | Add spools to Spoolman (new vendor and filament if needed, with a SpoolmanDB lookup) and save BTT TD-1 / TD1S readings. See [Adding spools and TD-1 readings](#adding-spools-and-td-1-readings). |
 | **Settings** (`/settings`) | General settings, printers, storage locations, admin password, backup & restore. |
 | `/locations/<id>` | The spools stored in one location. Scanning a storage tag on its own shows the same list. |
@@ -152,6 +152,12 @@ Write tool, AMS slot and storage tags once. They never change unless you delete 
 For spools, either stick a tag on each spool, or keep one tag per dry box or holder and rewrite it when its spool changes.
 
 To check a tag, tap it with the phone. A spool tag should show the spool and ask for a second scan.
+
+### Printing labels
+
+Every tag on the Tags page (and every spool on the Add spools result page) has a **Print label** button. It opens a 50 × 30 mm label in a new tab: the tag's QR code on the left; on the right the spool number with a colour dot, vendor, material and name, and TD if it's set (for tools and AMS slots: `T3` or `AMS 2` and the printer name; for storage: the location name). The print dialog opens by itself.
+
+Pick your label printer (Brother QL, Dymo, Zebra and the like, installed as a normal printer on the computer) and 50 × 30 mm labels, and set margins to **None** and scale to **100%** (in Chrome under *More settings*). The QR code holds the same address as the NFC tag, so a label works as a QR tag too. Bluetooth label makers that only print from their own phone app (Niimbot, Phomemo…) can't be printed to from a browser.
 
 ### QR codes instead of NFC
 

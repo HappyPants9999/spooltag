@@ -60,6 +60,8 @@ if(m&&!window.confirm(m))e.preventDefault()});
 document.querySelectorAll('button.copy').forEach(b=>b.addEventListener('click',()=>{
 copyText(b.dataset.url).then(()=>{b.textContent='Copied \u2713';setTimeout(()=>b.textContent='Copy URL',1500)},
 ()=>{b.textContent='Long-press the URL to copy'})}));
+document.querySelectorAll('button.print-now').forEach(b=>b.addEventListener('click',()=>window.print()));
+if(document.body.dataset.autoprint)window.addEventListener('load',()=>setTimeout(()=>window.print(),300));
 const q=document.getElementById('q');if(q)q.addEventListener('input',e=>{const v=e.target.value.toLowerCase();
 document.querySelectorAll('[data-q]').forEach(c=>c.style.display=c.dataset.q.includes(v)?'':'none')});
 """
@@ -222,11 +224,52 @@ def qr_svg(url: str) -> str:
     return segno.make(url, error="m").svg_inline(scale=3, border=2, dark="#000", light="#fff")
 
 
-def tag_card(url: str, title: str, sub: str = "", q: str = "") -> str:
+def tag_card(url: str, title: str, sub: str = "", q: str = "", label: str = "") -> str:
+    """`label`: path of this tag's printable label page (/label/...), shown as a Print label button."""
     qattr = f' data-q="{escape(q)}"' if q else ""
+    lbl = (f' <a href="{escape(label)}" target="_blank" rel="noopener"><button type="button">Print label</button></a>'
+           if label else "")
     return (f'<div class="card tag"{qattr}>{qr_svg(url)}<div><b>{title}</b>'
             f'{"<br><span class=dim>" + sub + "</span>" if sub else ""}<br><code>{escape(url)}</code>'
-            f'<br><button class="copy" data-url="{escape(url)}">Copy URL</button></div></div>')
+            f'<br><button class="copy" data-url="{escape(url)}">Copy URL</button>{lbl}</div></div>')
+
+
+# A 50 x 30 mm label: QR code on the left, text on the right. Printed straight from the browser
+# (Brother QL, Dymo, Zebra... installed as a normal printer); @page sets the paper size.
+LABEL_CSS = """
+@page{size:50mm 30mm;margin:0}
+*{box-sizing:border-box}html,body{margin:0;background:#fff;color:#000}
+.label{width:50mm;height:30mm;display:flex;align-items:center;gap:1.2mm;padding:1.2mm 1.6mm 1.2mm 1mm;
+ font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;overflow:hidden;background:#fff}
+.label .qr{width:27.5mm;height:27.5mm;flex:none}.label .qr svg{width:100%;height:100%;display:block}
+.label .txt{min-width:0;flex:1;line-height:1.12}
+.label .big{font-size:13pt;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.label .ln{font-size:7.6pt;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+ overflow:hidden;margin-top:.5mm;overflow-wrap:anywhere}
+.label .sw{display:inline-block;width:3.2mm;height:3.2mm;border-radius:50%;border:.25mm solid #000;
+ margin-right:1mm;vertical-align:.1mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+@media screen{body{background:#e9e9e9;padding:24px;font-family:system-ui,sans-serif}
+ .sheet{transform:scale(2.4);transform-origin:top left;width:50mm;height:30mm;margin-bottom:calc(30mm * 1.4 + 24px);
+  box-shadow:0 1px 4px rgba(0,0,0,.3)}
+ .help{max-width:34em;font-size:14px;color:#333}.help button{font:inherit;padding:6px 12px}}
+@media print{.help{display:none}.sheet{transform:none}}
+"""
+
+
+def label_page(url: str, big: str, lines: list[str], color_hex: Optional[str] = None) -> str:
+    """Printable label. `big` and `lines` are plain text (escaped here)."""
+    dot = (f'<span class="sw" style="background:#{escape(color_hex[:6])}"></span>'
+           if color_hex and all(c in "0123456789abcdefABCDEF" for c in color_hex[:6]) and len(color_hex) >= 6 else "")
+    text = "".join(f'<div class="ln">{escape(l)}</div>' for l in lines if l)
+    qr = segno.make(url, error="m").svg_inline(border=2, dark="#000", light="#fff", omitsize=True)
+    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Label: {escape(big)}</title>'
+            f'{ICON_LINKS}<style>{LABEL_CSS}</style><script src="/static/app.js" defer></script></head>'
+            f'<body data-autoprint="1"><div class="sheet"><div class="label"><div class="qr">{qr}</div>'
+            f'<div class="txt"><div class="big">{dot}{escape(big)}</div>{text}</div></div></div>'
+            f'<div class="help"><p><button class="print-now">Print</button></p>'
+            f'<p>In the print dialog pick your label printer and 50 × 30 mm labels, with margins <b>None</b> '
+            f'and scale <b>100%</b> (Chrome: More settings). The QR code opens <code>{escape(url)}</code>, '
+            f'the same address as the NFC tag.</p></div></body></html>')
 
 
 def tags(base: str, printers: list[Printer], locations: list[Location], spools: list[dict],
@@ -238,19 +281,22 @@ def tags(base: str, printers: list[Printer], locations: list[Location], spools: 
              '<p class="dim" style="margin:.5em 0 0">Tool and storage tags are written once; spool tags '
              'whenever a box gets a new spool.</p></div>']
     for p in printers:
-        cards = "".join(tag_card(f"{base}/t/{p.slug}/{t}", f"{escape(p.name)} {escape(p.tool_label(t))}")
+        cards = "".join(tag_card(f"{base}/t/{p.slug}/{t}", f"{escape(p.name)} {escape(p.tool_label(t))}",
+                                 label=f"/label/t/{p.slug}/{t}")
                         for t in p.tool_numbers())
         what = "AMS slot" if p.is_ams else "tool"
         parts.append(f'<h2>{escape(p.name)}</h2><details open><summary>{p.num_tools} {what} tag'
                      f'{"" if p.num_tools == 1 else "s"}</summary>{cards}</details>')
     if locations:
-        cards = "".join(tag_card(f"{base}/l/{l.slug}", escape(l.name)) for l in locations)
+        cards = "".join(tag_card(f"{base}/l/{l.slug}", escape(l.name), label=f"/label/l/{l.slug}")
+                        for l in locations)
         parts.append(f'<h2>Storage</h2>{cards}')
     spool_cards = "".join(
         tag_card(f"{base}/s/{s['id']}",
                   f'{swatch((s.get("filament") or {}).get("color_hex"))}#{s["id"]} {escape(spool_label(s))}',
                   escape(s.get("location") or ""),
-                  (spool_label(s) + " " + str(s["id"]) + " " + (s.get("location") or "")).lower())
+                  (spool_label(s) + " " + str(s["id"]) + " " + (s.get("location") or "")).lower(),
+                  label=f"/label/s/{s['id']}")
         for s in sorted(spools, key=lambda s: s["id"]))
     err = f'<div class="card bad">{escape(error)}</div>' if error else ""
     parts.append(f'<h2>Spools</h2>{err}<input id="q" placeholder="Filter spools…">{spool_cards}')

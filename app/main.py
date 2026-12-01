@@ -360,6 +360,45 @@ def create_app(settings: Optional[Settings] = None,
             svc(request).store.clear_pending(device)
         return RedirectResponse("/", status_code=303)
 
+    # Printable labels (50 x 30 mm, QR + text) for every tag on /tags --------------------
+
+    def tag_base(request: Request) -> str:
+        return settings.base_url or str(request.base_url).rstrip("/")
+
+    @app.get("/label/s/{spool_id}", response_class=HTMLResponse)
+    async def label_spool(request: Request, spool_id: int = Path(ge=1, le=2_147_483_647)):
+        try:
+            spool = await svc(request).spoolman.spool(spool_id)
+        except httpx.HTTPError as e:
+            return HTMLResponse(pages.message("Label", f"Spoolman unreachable ({type(e).__name__})"), 502)
+        if spool is None:
+            return HTMLResponse(pages.message("Label", f"Spoolman has no spool #{spool_id}."), 404)
+        fil = spool.get("filament") or {}
+        name = fil.get("name") or ""
+        material = fil.get("material") or ""
+        if name.casefold() == material.casefold():
+            name = ""
+        td = intake.td_value(fil)
+        lines = [(fil.get("vendor") or {}).get("name") or "", f"{material} {name}".strip(),
+                 f"TD {td:g}" if td is not None else ""]
+        return HTMLResponse(pages.label_page(f"{tag_base(request)}/s/{spool_id}", f"#{spool_id}", lines,
+                                             fil.get("color_hex")))
+
+    @app.get("/label/t/{printer_slug}/{tool}", response_class=HTMLResponse)
+    async def label_tool(request: Request, printer_slug: str, tool: int):
+        printer = svc(request).store.printer(printer_slug)
+        if printer is None or tool not in printer.tool_numbers():
+            return HTMLResponse(pages.message("Label", "No such printer tool or AMS slot."), 404)
+        return HTMLResponse(pages.label_page(f"{tag_base(request)}/t/{printer.slug}/{tool}",
+                                             printer.tool_label(tool), [printer.name]))
+
+    @app.get("/label/l/{location_slug}", response_class=HTMLResponse)
+    async def label_location(request: Request, location_slug: str):
+        loc = svc(request).store.location(location_slug)
+        if loc is None:
+            return HTMLResponse(pages.message("Label", "No such storage location."), 404)
+        return HTMLResponse(pages.label_page(f"{tag_base(request)}/l/{loc.slug}", loc.name, ["Storage"]))
+
     @app.get("/tags", response_class=HTMLResponse)
     async def tags(request: Request):
         service = svc(request)
