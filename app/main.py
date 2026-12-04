@@ -521,7 +521,8 @@ def create_app(settings: Optional[Settings] = None,
     async def save_printer(request: Request, name: str = Form(...), num_tools: int = Form(...),
                            moonraker_url: str = Form(...), api_key: str = Form(""), slug: str = Form(""),
                            mode: str = Form("add"), save_variables: Optional[str] = Form(None),
-                           macro_variable: Optional[str] = Form(None), kind: str = Form(KLIPPER),
+                           macro_variable: Optional[str] = Form(None), indx_spool: Optional[str] = Form(None),
+                           kind: str = Form(KLIPPER),
                            remote_id: str = Form(""), clear_api_key: Optional[str] = Form(None)):
         store = svc(request).store
         name, url = name.strip(), moonraker_url.strip().rstrip("/")
@@ -556,7 +557,8 @@ def create_app(settings: Optional[Settings] = None,
         ams = kind == BAMBUDDY
         store.save_printer(Printer(slug, name, url, key, num_tools,
                                    save_variables is not None and not ams,
-                                   macro_variable is not None and not ams, kind, rid))
+                                   macro_variable is not None and not ams, kind, rid,
+                                   indx_spool is not None and not ams))
         return saved(f"{name} {'saved' if mode == 'edit' else 'added'}.")
 
     @app.post("/settings/printers/{slug}/delete", dependencies=admin)
