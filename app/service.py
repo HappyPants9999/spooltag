@@ -105,9 +105,8 @@ class Service:
                 try:
                     await self.moonraker(printer).delete_lane(key)
                     result.step(True, f"Removed #{spool_id} from {self.target_name(printer, tool)}")
-                    if printer.save_variables and tool is not None:
-                        await self.moonraker(printer).gcode(
-                            f"SAVE_VARIABLE VARIABLE=t{tool}__spool_id VALUE=None")
+                    if tool is not None and (lines := _clear_lines(printer, tool)):
+                        await self.moonraker(printer).gcode("\n".join(lines))
                 except Exception as e:  # noqa: BLE001
                     result.step(False, f"Couldn't remove #{spool_id} from {printer.name} ({_err(e)})")
 
@@ -203,6 +202,8 @@ class Service:
             lines.append(f"SET_GCODE_VARIABLE MACRO=T{tool} VARIABLE=spool_id VALUE={spool_id}")
         if printer.save_variables:
             lines.append(f"SAVE_VARIABLE VARIABLE=t{tool}__spool_id VALUE={spool_id}")
+        if printer.indx_spool:
+            lines.append(f"INDX_SET_SPOOL TOOL={tool} ID={spool_id}")
         if lines:
             try:
                 await moon.gcode("\n".join(lines))
@@ -263,11 +264,12 @@ class Service:
                 result.step(True, f"Spool #{spool_id} → {self.s.unload_location}")
             except Exception as e:  # noqa: BLE001
                 result.step(False, f"Spoolman not updated ({_err(e)})")
-        if printer.save_variables:
+        if lines := _clear_lines(printer, tool):
             try:
-                await moon.gcode(f"SAVE_VARIABLE VARIABLE=t{tool}__spool_id VALUE=None")
-            except Exception:  # noqa: BLE001
-                pass
+                await moon.gcode("\n".join(lines))
+            except Exception as e:  # noqa: BLE001
+                if printer.indx_spool:
+                    result.step(False, f"INDX spool not cleared ({_err(e)})")
         self.store.log("clear", spool_id, result.target)
         return result
 
@@ -303,3 +305,13 @@ class Service:
                 spool = None
             by_tool[tool] = lane_entry(tool, spool) if spool else {"spool_id": spool_id}
         return by_tool, None
+
+
+def _clear_lines(printer: Printer, tool: int) -> list[str]:
+    """Klipper commands that forget the spool in `tool` (the opt-in per-printer extras)."""
+    lines = []
+    if printer.save_variables:
+        lines.append(f"SAVE_VARIABLE VARIABLE=t{tool}__spool_id VALUE=None")
+    if printer.indx_spool:
+        lines.append(f"INDX_SET_SPOOL TOOL={tool} ID=0")
+    return lines

@@ -415,6 +415,9 @@ def settings(general: Settings, printers: list[Printer], locations: list[Locatio
                 f'SAVE_VARIABLE t&lt;n&gt;__spool_id (Klipper only; needs [save_variables])</label>'
                 f'<label class="check"><input type="checkbox" name="macro_variable"{chk(p.macro_variable)}>'
                 f'SET_GCODE_VARIABLE on T&lt;n&gt; macros (Klipper only; needs variable_spool_id)</label>'
+                f'<label class="check"><input type="checkbox" name="indx_spool"{chk(p.indx_spool)}>'
+                f'INDX_SET_SPOOL TOOL=&lt;n&gt; (Bondtech INDX: the tool\'s Spool ID, for Preflight and '
+                f'spool_sync)</label>'
                 f'<div style="margin-top:10px"><button class="primary">{"Add printer" if new else "Save"}</button></div>'
                 f'</form>')
 

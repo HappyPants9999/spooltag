@@ -451,3 +451,32 @@ def test_saved_settings_beat_env_on_restart(tmp_path):
         page = client.get("/settings").text
         assert 'value="http://tags.lan:7913"' in page and 'value="Shelf"' in page
         assert "from-env" not in page and "Env rack" not in page
+
+
+# INDX_SET_SPOOL ----------------------------------------------------------------------------
+
+def _indx_on(client, slug="sv08", **extra):
+    data = {"mode": "edit", "slug": slug, "name": "SV08", "num_tools": "8",
+            "moonraker_url": "http://printer:7125", "indx_spool": "on"}
+    data.update(extra)
+    assert client.post("/settings/printers", data=data).status_code in (200, 303)
+
+
+def test_indx_spool_set_on_load_and_cleared_on_move_and_clear(env):
+    client, fake = env
+    _indx_on(client)
+    assert 'name="indx_spool" checked' in client.get("/settings").text
+    client.get("/s/42"); client.get("/t/sv08/3")
+    assert fake.gcode["printer"][-1] == "INDX_SET_SPOOL TOOL=3 ID=42"
+    client.get("/s/42"); client.get("/l/dry-box-1")                 # stocked → tool forgets it
+    assert fake.gcode["printer"][-1] == "INDX_SET_SPOOL TOOL=3 ID=0"
+    client.get("/s/7"); client.get("/t/sv08/5")
+    fake.gcode["printer"].clear()
+    client.post("/p/sv08/tools/5/clear")
+    assert fake.gcode["printer"] == ["INDX_SET_SPOOL TOOL=5 ID=0"]
+
+
+def test_indx_spool_off_by_default(env):
+    client, fake = env
+    client.get("/s/7"); client.get("/t/v0/0")
+    assert not any("INDX_SET_SPOOL" in g for g in fake.gcode["v0"] + fake.gcode["printer"])

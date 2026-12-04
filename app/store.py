@@ -42,6 +42,7 @@ class Printer:
     macro_variable: bool
     kind: str = KLIPPER
     remote_id: int = 0
+    indx_spool: bool = False      # also record the spool with INDX_SET_SPOOL (Bondtech INDX)
 
     @property
     def is_ams(self) -> bool:
@@ -118,6 +119,8 @@ class Store:
                 db.execute("ALTER TABLE printers ADD COLUMN kind TEXT NOT NULL DEFAULT 'moonraker'")
             if "remote_id" not in pcols:
                 db.execute("ALTER TABLE printers ADD COLUMN remote_id INTEGER NOT NULL DEFAULT 0")
+            if "indx_spool" not in pcols:
+                db.execute("ALTER TABLE printers ADD COLUMN indx_spool INTEGER NOT NULL DEFAULT 0")
             db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS locations (slug TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE,"
                        " position INTEGER NOT NULL DEFAULT 0)")
@@ -188,8 +191,10 @@ class Store:
     def printers(self) -> list[Printer]:
         with self._conn() as db:
             rows = db.execute("SELECT slug, name, moonraker_url, api_key, num_tools, save_variables,"
-                              " macro_variable, kind, remote_id FROM printers ORDER BY position, rowid").fetchall()
-        return [Printer(r[0], r[1], r[2], r[3], r[4], bool(r[5]), bool(r[6]), r[7], r[8]) for r in rows]
+                              " macro_variable, kind, remote_id, indx_spool FROM printers"
+                              " ORDER BY position, rowid").fetchall()
+        return [Printer(r[0], r[1], r[2], r[3], r[4], bool(r[5]), bool(r[6]), r[7], r[8], bool(r[9]))
+                for r in rows]
 
     def printer(self, slug: str) -> Optional[Printer]:
         return next((p for p in self.printers() if p.slug == slug), None)
@@ -199,16 +204,18 @@ class Store:
             exists = db.execute("SELECT 1 FROM printers WHERE slug = ?", (p.slug,)).fetchone()
             if exists:
                 db.execute("UPDATE printers SET name=?, moonraker_url=?, api_key=?, num_tools=?,"
-                           " save_variables=?, macro_variable=?, kind=?, remote_id=? WHERE slug=?",
+                           " save_variables=?, macro_variable=?, kind=?, remote_id=?, indx_spool=?"
+                           " WHERE slug=?",
                            (p.name, p.moonraker_url, p.api_key, p.num_tools, int(p.save_variables),
-                            int(p.macro_variable), p.kind, p.remote_id, p.slug))
+                            int(p.macro_variable), p.kind, p.remote_id, int(p.indx_spool), p.slug))
             else:
                 pos = db.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM printers").fetchone()[0]
                 db.execute("INSERT INTO printers (slug, name, moonraker_url, api_key, num_tools,"
-                           " save_variables, macro_variable, position, kind, remote_id)"
-                           " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           " save_variables, macro_variable, position, kind, remote_id, indx_spool)"
+                           " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                            (p.slug, p.name, p.moonraker_url, p.api_key, p.num_tools,
-                            int(p.save_variables), int(p.macro_variable), pos, p.kind, p.remote_id))
+                            int(p.save_variables), int(p.macro_variable), pos, p.kind, p.remote_id,
+                            int(p.indx_spool)))
 
     def delete_printer(self, slug: str) -> None:
         with self._conn() as db:
