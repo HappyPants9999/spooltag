@@ -40,7 +40,7 @@ When you scan a spool and then a tool, Spooltag:
 Every assignment takes **two scans from the same phone**:
 
 1. **Scan a spool tag.** The page shows the spool and says *Now scan a tool or storage tag*.
-2. **Within two minutes, scan a tool, AMS slot or storage tag.** The page shows what changed, with a green or red line for each system it updated.
+2. **Within two minutes, scan a tool, AMS slot or storage tag.** The page shows what changed, with a green or red line for each system it updated, and a yellow one for anything it couldn't check.
 
 The order doesn't matter: tool first, then spool, works too. The waiting time is adjustable. The two scans are paired by a browser cookie, so two people scanning at the same time don't interfere with each other.
 
@@ -256,7 +256,18 @@ When you scan a spool and an AMS slot, Spooltag asks Bambuddy to assign that Spo
 
 **Load the spool into the AMS before you scan.** If the printer reports the slot as empty, Bambuddy saves the assignment but doesn't configure the slot.
 
-If Bambuddy is unreachable, Klipper loads and storage scans still work; the Status page notes that the AMS couldn't be checked.
+If Bambuddy is unreachable, Klipper loads and storage scans still work, and the page warns that the AMS couldn't be checked. If the spool was in that AMS, scan it again when Bambuddy is back.
+
+### Bambu spools with RFID: Follow Bambuddy
+
+With automatic Spoolman sync on, Bambuddy reads the RFID tags of Bambu spools and assigns them to their AMS slots by itself, without changing their Spoolman location. Tick **Follow Bambuddy** on the AMS in Settings and Spooltag keeps the location up to date. About once a minute it compares the AMS with its last look:
+
+- **A spool appeared in a slot:** its location becomes that slot, e.g. `Bambu AMS 2`, and it's removed from any Klipper tool.
+- **A spool left the AMS:** its location becomes the unload location from Settings, or empty if you haven't set one. If you've already scanned it somewhere else, that stays.
+
+Only changes count, so the list of an AMS that is switched off can't undo a scan you made since. The first look after you turn it on only fills in missing locations. If a spool's location was already wrong, scan the spool and its AMS slot once.
+
+On the Status page, an AMS slot shows **Spoolman: …** in yellow when Spoolman has the spool somewhere else.
 
 ## Adding spools and TD-1 readings
 
@@ -303,7 +314,7 @@ Everything is configured on the **Settings** page and stored in Spooltag's datab
 ### Printers
 
 - **Klipper printer:** name, short id (for tags), Moonraker URL, number of tools (1–32), optional Moonraker API key, and the two [Klipper variable](#klipper-variables-optional) switches.
-- **Bambu AMS:** name, short id, Bambuddy URL, number of slots, Bambuddy API key, and the printer's id in Bambuddy.
+- **Bambu AMS:** name, short id, Bambuddy URL, number of slots, Bambuddy API key, and the printer's id in Bambuddy. Optional: [Follow Bambuddy](#bambu-spools-with-rfid-follow-bambuddy).
 
 API keys are never shown again after saving. Leave the field blank to keep the saved key.
 

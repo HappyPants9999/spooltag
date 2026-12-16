@@ -11,19 +11,19 @@ from .config import Settings, valid_timezone
 from .store import BAMBUDDY, KLIPPER, Location, Printer
 
 CSS = """
-:root{--bg:#f6f6f4;--card:#fff;--fg:#1c1c1a;--dim:#6b6b66;--line:#e2e2dd;--ok:#1f7a3a;--bad:#b3261e;--accent:#2f5bd3}
-@media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1e1e1c;--fg:#ecece8;--dim:#9a9a93;--line:#33332f;--ok:#5cc47a;--bad:#ff8a80;--accent:#8aa8ff}}
+:root{--bg:#f6f6f4;--card:#fff;--fg:#1c1c1a;--dim:#6b6b66;--line:#e2e2dd;--ok:#1f7a3a;--bad:#b3261e;--warn:#8a5a00;--accent:#2f5bd3}
+@media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1e1e1c;--fg:#ecece8;--dim:#9a9a93;--line:#33332f;--ok:#5cc47a;--bad:#ff8a80;--warn:#e8b04a;--accent:#8aa8ff}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 main{max-width:680px;margin:0 auto;padding:16px}
 h1{font-size:1.35rem;margin:.2em 0 .6em}h2{font-size:1.05rem;margin:1.4em 0 .5em;color:var(--dim);font-weight:600}
 h3{font-size:1rem;margin:1em 0 .4em}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:10px 0}
 .big{font-size:1.6rem;font-weight:700;margin:.1em 0}
-.dim{color:var(--dim)}.ok{color:var(--ok)}.bad{color:var(--bad)}
+.dim{color:var(--dim)}.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
 .sw{display:inline-block;width:1.1em;height:1.1em;border-radius:50%;border:1px solid var(--line);vertical-align:-.2em;margin-right:.4em}
 .tools{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .tool{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:96px}
-.tool b{font-size:1.1rem}.tool small{display:block;color:var(--dim);overflow-wrap:anywhere}
+.tool b{font-size:1.1rem}.tool small{display:block;color:var(--dim);overflow-wrap:anywhere}.tool small.warn{color:var(--warn)}
 ul.steps,ul.plain{list-style:none;padding:0;margin:.6em 0 0}ul.steps li,ul.plain li{margin:.25em 0}
 nav{display:flex;gap:14px;margin-bottom:6px;flex-wrap:wrap}a{color:var(--accent)}
 button{font:inherit;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}
@@ -112,9 +112,9 @@ def spool_line(spool: dict) -> str:
     return f'<li>{swatch(fil.get("color_hex"))}#{spool["id"]} {escape(spool_label(spool))}{rem_txt}</li>'
 
 
-def steps_list(steps: list[tuple[bool, str]]) -> str:
-    items = "".join(f'<li class="{"ok" if ok else "bad"}">{"✓" if ok else "✗"} {escape(t)}</li>'
-                    for ok, t in steps)
+def steps_list(steps: list[tuple[Optional[bool], str]]) -> str:
+    look = {True: ("ok", "✓"), False: ("bad", "✗"), None: ("warn", "⚠")}
+    items = "".join(f'<li class="{look[ok][0]}">{look[ok][1]} {escape(t)}</li>' for ok, t in steps)
     return f'<ul class="steps">{items}</ul>'
 
 
@@ -155,7 +155,9 @@ def location_contents(location: Location, spools: list[dict], error: Optional[st
 
 
 def done(result, verb: str) -> str:
-    head = (f'<h1 class="ok">✓ {escape(verb)}</h1>' if result.ok else
+    unsure = any(ok is None for ok, _ in result.steps)
+    head = (f'<h1 class="warn">✓ {escape(verb)}, but check below</h1>' if result.ok and unsure else
+            f'<h1 class="ok">✓ {escape(verb)}</h1>' if result.ok else
             f'<h1 class="bad">{escape(verb)} with problems</h1>')
     spool = spool_card(result.spool) if result.spool else ""
     return page(verb if result.ok else "Problem",
@@ -173,18 +175,20 @@ def printer_grid(printer: Printer, lanes: dict[int, dict], error: Optional[str])
     for t in printer.tool_numbers():
         lane = lanes.get(t)
         label = escape(printer.tool_label(t))
+        other = (f'<small class="warn">Spoolman: {escape(lane["other_location"])}</small>'
+                 if lane and lane.get("other_location") else "")
         if lane and lane.get("spool_id"):
             body = (f'{swatch(lane.get("color"))}<b>{label}</b>'
                     f'<small>#{lane["spool_id"]} {escape(lane.get("vendor_name") or "")} '
                     f'{escape(lane.get("material") or "")}</small>'
-                    f'<small>{escape(lane.get("name") or "")}</small>'
+                    f'<small>{escape(lane.get("name") or "")}</small>{other}'
                     f'<form method="post" action="/p/{escape(printer.slug)}/tools/{t}/clear" style="margin-top:6px">'
                     f'<button>Clear</button></form>')
         elif lane:
             body = (f'{swatch(lane.get("color"))}<b>{label}</b>'
                     f'<small>{escape(lane.get("material") or "")} (no spool id)</small>')
         else:
-            body = f'<b>{label}</b><small>empty</small>'
+            body = f'<b>{label}</b><small>{"unknown" if error else "empty"}</small>'
         cards.append(f'<div class="tool">{body}</div>')
     err = f'<div class="card bad">{escape(error)}</div>' if error else ""
     via = ' <span class="dim">· AMS via Bambuddy</span>' if printer.is_ams else ""
@@ -418,6 +422,9 @@ def settings(general: Settings, printers: list[Printer], locations: list[Locatio
                 f'<label class="check"><input type="checkbox" name="indx_spool"{chk(p.indx_spool)}>'
                 f'INDX_SET_SPOOL TOOL=&lt;n&gt; (Bondtech INDX: the tool\'s Spool ID, for Preflight and '
                 f'spool_sync)</label>'
+                f'<label class="check"><input type="checkbox" name="follow_ams"{chk(p.follow_ams)}>'
+                f'Follow Bambuddy (AMS only): when Bambuddy puts a spool in a slot or takes it out by itself, '
+                f'as it does for Bambu spools with RFID, update its Spoolman location</label>'
                 f'<div style="margin-top:10px"><button class="primary">{"Add printer" if new else "Save"}</button></div>'
                 f'</form>')
 

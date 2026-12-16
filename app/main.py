@@ -18,6 +18,9 @@ Pages
   GET  /intake                    add spools to Spoolman, with BTT TD-1 readings (admin; intake.py)
   GET  /login                     only when an admin password is set
 """
+import asyncio
+import contextlib
+import logging
 import os
 import re
 import secrets
@@ -71,6 +74,18 @@ MAX_SPOOL_ID = 2_147_483_647
 MAX_NAME = 100
 
 
+FOLLOW_SECONDS = 60        # how often a followed AMS is compared with Bambuddy
+
+
+async def follow_loop(service: Service) -> None:
+    while True:
+        await asyncio.sleep(FOLLOW_SECONDS)
+        try:
+            await service.follow_ams()
+        except Exception:  # noqa: BLE001 - e.g. the database is being restored; keep going
+            logging.getLogger("uvicorn.error").exception("Following the AMS failed")
+
+
 class LoginRequired(Exception):
     pass
 
@@ -100,7 +115,11 @@ def create_app(settings: Optional[Settings] = None,
                                        legacy.api_key, legacy.num_tools, legacy.save_variables,
                                        legacy.macro_variable))
         app.state.service = Service(settings, store, Spoolman(client, settings.spoolman_url), client)
+        follower = asyncio.create_task(follow_loop(app.state.service))
         yield
+        follower.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await follower
         await client.aclose()
 
     app = FastAPI(title="spooltag", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -522,6 +541,7 @@ def create_app(settings: Optional[Settings] = None,
                            moonraker_url: str = Form(...), api_key: str = Form(""), slug: str = Form(""),
                            mode: str = Form("add"), save_variables: Optional[str] = Form(None),
                            macro_variable: Optional[str] = Form(None), indx_spool: Optional[str] = Form(None),
+                           follow_ams: Optional[str] = Form(None),
                            kind: str = Form(KLIPPER),
                            remote_id: str = Form(""), clear_api_key: Optional[str] = Form(None)):
         store = svc(request).store
@@ -558,7 +578,7 @@ def create_app(settings: Optional[Settings] = None,
         store.save_printer(Printer(slug, name, url, key, num_tools,
                                    save_variables is not None and not ams,
                                    macro_variable is not None and not ams, kind, rid,
-                                   indx_spool is not None and not ams))
+                                   indx_spool is not None and not ams, follow_ams is not None and ams))
         return saved(f"{name} {'saved' if mode == 'edit' else 'added'}.")
 
     @app.post("/settings/printers/{slug}/delete", dependencies=admin)

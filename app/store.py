@@ -4,6 +4,7 @@ pending scan, and a log.
 The database file and its directory are kept private to the service user (0600 / 0700): they
 hold the Moonraker/Bambuddy API keys in plain text."""
 import contextlib
+import json
 import os
 import re
 import sqlite3
@@ -43,6 +44,7 @@ class Printer:
     kind: str = KLIPPER
     remote_id: int = 0
     indx_spool: bool = False      # also record the spool with INDX_SET_SPOOL (Bondtech INDX)
+    follow_ams: bool = False      # copy Bambuddy's own slot changes to Spoolman's location
 
     @property
     def is_ams(self) -> bool:
@@ -121,6 +123,10 @@ class Store:
                 db.execute("ALTER TABLE printers ADD COLUMN remote_id INTEGER NOT NULL DEFAULT 0")
             if "indx_spool" not in pcols:
                 db.execute("ALTER TABLE printers ADD COLUMN indx_spool INTEGER NOT NULL DEFAULT 0")
+            if "follow_ams" not in pcols:
+                db.execute("ALTER TABLE printers ADD COLUMN follow_ams INTEGER NOT NULL DEFAULT 0")
+            # What each followed AMS held at the last look, as {spool id: slot} JSON. Left out of backups.
+            db.execute("CREATE TABLE IF NOT EXISTS ams_seen (slug TEXT PRIMARY KEY, spools TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS locations (slug TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE,"
                        " position INTEGER NOT NULL DEFAULT 0)")
@@ -191,35 +197,53 @@ class Store:
     def printers(self) -> list[Printer]:
         with self._conn() as db:
             rows = db.execute("SELECT slug, name, moonraker_url, api_key, num_tools, save_variables,"
-                              " macro_variable, kind, remote_id, indx_spool FROM printers"
+                              " macro_variable, kind, remote_id, indx_spool, follow_ams FROM printers"
                               " ORDER BY position, rowid").fetchall()
-        return [Printer(r[0], r[1], r[2], r[3], r[4], bool(r[5]), bool(r[6]), r[7], r[8], bool(r[9]))
+        return [Printer(r[0], r[1], r[2], r[3], r[4], bool(r[5]), bool(r[6]), r[7], r[8], bool(r[9]),
+                        bool(r[10]))
                 for r in rows]
 
     def printer(self, slug: str) -> Optional[Printer]:
         return next((p for p in self.printers() if p.slug == slug), None)
 
     def save_printer(self, p: Printer) -> None:
+        old = self.printer(p.slug)
+        source = (p.kind, p.moonraker_url, p.remote_id, p.num_tools, p.follow_ams)
         with self._conn() as db:
-            exists = db.execute("SELECT 1 FROM printers WHERE slug = ?", (p.slug,)).fetchone()
+            exists = old is not None
+            if old and source != (old.kind, old.moonraker_url, old.remote_id, old.num_tools, old.follow_ams):
+                db.execute("DELETE FROM ams_seen WHERE slug = ?", (p.slug,))   # start over with a first look
             if exists:
                 db.execute("UPDATE printers SET name=?, moonraker_url=?, api_key=?, num_tools=?,"
-                           " save_variables=?, macro_variable=?, kind=?, remote_id=?, indx_spool=?"
+                           " save_variables=?, macro_variable=?, kind=?, remote_id=?, indx_spool=?,"
+                           " follow_ams=?"
                            " WHERE slug=?",
                            (p.name, p.moonraker_url, p.api_key, p.num_tools, int(p.save_variables),
-                            int(p.macro_variable), p.kind, p.remote_id, int(p.indx_spool), p.slug))
+                            int(p.macro_variable), p.kind, p.remote_id, int(p.indx_spool),
+                            int(p.follow_ams), p.slug))
             else:
                 pos = db.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM printers").fetchone()[0]
                 db.execute("INSERT INTO printers (slug, name, moonraker_url, api_key, num_tools,"
-                           " save_variables, macro_variable, position, kind, remote_id, indx_spool)"
-                           " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           " save_variables, macro_variable, position, kind, remote_id, indx_spool, follow_ams)"
+                           " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                            (p.slug, p.name, p.moonraker_url, p.api_key, p.num_tools,
                             int(p.save_variables), int(p.macro_variable), pos, p.kind, p.remote_id,
-                            int(p.indx_spool)))
+                            int(p.indx_spool), int(p.follow_ams)))
 
     def delete_printer(self, slug: str) -> None:
         with self._conn() as db:
             db.execute("DELETE FROM printers WHERE slug = ?", (slug,))
+            db.execute("DELETE FROM ams_seen WHERE slug = ?", (slug,))
+
+    def ams_seen(self, slug: str) -> Optional[dict[int, int]]:
+        """{spool id: slot} at the last look at a followed AMS; None before the first one."""
+        with self._conn() as db:
+            row = db.execute("SELECT spools FROM ams_seen WHERE slug = ?", (slug,)).fetchone()
+        return {int(k): int(v) for k, v in json.loads(row[0]).items()} if row else None
+
+    def save_ams_seen(self, slug: str, spools: dict[int, int]) -> None:
+        with self._conn() as db:
+            db.execute("INSERT OR REPLACE INTO ams_seen (slug, spools) VALUES (?, ?)", (slug, json.dumps(spools)))
 
     # Locations -----------------------------------------------------------------------------
 

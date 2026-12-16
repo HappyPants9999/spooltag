@@ -35,7 +35,7 @@ docker run --rm -p 8090:8000 -v "$PWD/data:/data" spooltag:dev
 | Path | What's in it |
 |---|---|
 | `app/main.py` | FastAPI app: routes, request guards, login, settings, backup/restore and icon routes |
-| `app/service.py` | What a scan does: assign to a Klipper tool or AMS slot, store, clear, "one place per spool" |
+| `app/service.py` | What a scan does: assign to a Klipper tool or AMS slot, store, clear, "one place per spool"; and `follow_ams`, run every minute by `follow_loop` in `main.py` |
 | `app/clients.py` | Spoolman, Moonraker and Bambuddy API clients; the `lane_data` record format |
 | `app/store.py` | SQLite database: settings, printers, locations, per-device pending scans, sessions, log |
 | `app/intake.py` | The Add spools page (`/intake`): its JSON API, the page, and its script (`INTAKE_JS`, served as `/static/intake.js`) that reads the TD-1 with Web Serial |

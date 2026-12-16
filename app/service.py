@@ -1,6 +1,8 @@
 """Scan logic: put spools into printer tools, AMS slots or storage locations, and keep Spoolman,
 every Klipper printer's lane_data, Bambuddy's AMS slot assignments and the optional Klipper
 variables in step."""
+import functools
+import logging
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -10,18 +12,38 @@ from .clients import Bambuddy, Moonraker, Spoolman, lane_entry, spool_label
 from .config import Settings
 from .store import Location, Printer, Store
 
+log = logging.getLogger("uvicorn.error")
+
 
 @dataclass
 class Result:
     ok: bool
     spool: Optional[dict] = None
     target: str = ""                     # "SV08 T3" or "Dry box 1"
-    steps: list[tuple[bool, str]] = field(default_factory=list)
+    # (True: done, False: failed, None: couldn't be checked, text)
+    steps: list[tuple[Optional[bool], str]] = field(default_factory=list)
 
     def step(self, ok: bool, text: str) -> None:
         self.steps.append((ok, text))
         if not ok:
             self.ok = False
+
+    def warn(self, text: str) -> None:
+        """Something that couldn't be checked. The scan itself still worked."""
+        self.steps.append((None, text))
+
+
+def _scan(method):
+    """Marks a scan as running, so follow_ams never writes over one with what it read before it."""
+    @functools.wraps(method)
+    async def run(self, *args, **kwargs):
+        self._scans_started += 1
+        self._scans_running += 1
+        try:
+            return await method(self, *args, **kwargs)
+        finally:
+            self._scans_running -= 1
+    return run
 
 
 def lane_key(tool: int) -> str:
@@ -54,6 +76,8 @@ class Service:
         self.store = store
         self.spoolman = spoolman
         self.client = client
+        self._scans_started = 0
+        self._scans_running = 0
 
     def moonraker(self, printer: Printer) -> Moonraker:
         return Moonraker(self.client, printer.moonraker_url, printer.api_key)
@@ -82,19 +106,26 @@ class Service:
         return spool
 
     async def _remove_from_printers(self, spool_id: int, result: Result,
-                                    keep: Optional[tuple[str, int]] = None) -> None:
+                                    keep: Optional[tuple[str, int]] = None, klipper_only: bool = False) -> None:
         """Delete this spool's lane in every printer except `keep` (printer slug, tool).
 
         An unreachable printer is reported but doesn't fail the scan: it's usually just off.
         """
         for printer in self.store.printers():
             if printer.is_ams:
-                await self._remove_from_ams(printer, spool_id, result, keep)
+                if not klipper_only:
+                    await self._remove_from_ams(printer, spool_id, result, keep)
                 continue
             try:
                 lanes = await self.moonraker(printer).lane_data()
             except Exception:  # noqa: BLE001
-                result.steps.append((True, f"{printer.name} not reachable; not checked for #{spool_id}"))
+                # Usually it's just off. Only worth a warning if the spool was last seen in it.
+                last = (result.spool or {}).get("location")
+                if last in [self.target_name(printer, t) for t in printer.tool_numbers()]:
+                    result.warn(f"{printer.name} not reachable, and #{spool_id} was last in {last}. "
+                                f"It's still listed there: scan again when the printer is on.")
+                else:
+                    result.step(True, f"{printer.name} not reachable; not checked for #{spool_id}")
                 continue
             for key, lane in lanes.items():
                 if not isinstance(lane, dict) or lane.get("spool_id") != spool_id:
@@ -117,7 +148,8 @@ class Service:
         try:
             slots = await self.bambuddy(printer).slots(printer.remote_id)
         except Exception:  # noqa: BLE001
-            result.steps.append((True, f"{printer.name} (Bambuddy) not reachable; not checked for #{spool_id}"))
+            result.warn(f"{printer.name} (Bambuddy) not reachable; not checked for #{spool_id}. "
+                        f"If it was in that AMS, it's still listed there: scan again when Bambuddy is back.")
             return
         held = [slot for slot, sid in slots.items() if sid == spool_id]
         if not held:
@@ -161,6 +193,7 @@ class Service:
         await self._set_location(spool, result.target, result)
         await self._previous_unload(previous_spool, result)
 
+    @_scan
     async def assign(self, spool_id: int, printer: Printer, tool: int) -> Result:
         result = Result(ok=True, target=self.target_name(printer, tool))
         spool = await self._fetch_spool(spool_id, result)
@@ -214,6 +247,7 @@ class Service:
         self.store.log("assign" if result.ok else "assign-partial", spool_id, result.target, spool_label(spool))
         return result
 
+    @_scan
     async def store_at(self, spool_id: int, location: Location) -> Result:
         result = Result(ok=True, target=location.name)
         spool = await self._fetch_spool(spool_id, result)
@@ -232,6 +266,7 @@ class Service:
         except Exception as e:  # noqa: BLE001
             result.step(False, f"Spoolman location not set ({_err(e)})")
 
+    @_scan
     async def clear(self, printer: Printer, tool: int) -> Result:
         result = Result(ok=True, target=self.target_name(printer, tool))
         if printer.is_ams:
@@ -304,7 +339,64 @@ class Service:
             except Exception:  # noqa: BLE001
                 spool = None
             by_tool[tool] = lane_entry(tool, spool) if spool else {"spool_id": spool_id}
+            if spool and (spool.get("location") or "") != self.target_name(printer, tool):
+                by_tool[tool]["other_location"] = spool.get("location") or "no location"
         return by_tool, None
+
+    # Following an AMS ------------------------------------------------------------------------
+
+    async def follow_ams(self) -> None:
+        """Copy what Bambuddy changed by itself (it reads the RFID tags of Bambu spools) to Spoolman's
+        location, for every AMS with that option on. Only changes since the last look count, so the
+        list an AMS had when it was switched off can't undo a later scan."""
+        for printer in self.store.printers():
+            if printer.is_ams and printer.follow_ams:
+                try:
+                    await self._follow(printer)
+                except Exception as e:  # noqa: BLE001 - tried again at the next look
+                    log.warning("Following %s failed: %s", printer.name, _err(e))
+
+    async def _follow(self, printer: Printer) -> None:
+        started = self._scans_started
+
+        def scanned() -> bool:          # a scan ran since: what was read may be old, look again later
+            return self._scans_running > 0 or self._scans_started != started
+
+        slots = await self.bambuddy(printer).slots(printer.remote_id)
+        now = {sid: tool for (ams_id, tray_id), sid in slots.items()
+               if (tool := ams_id * 4 + tray_id + 1) in printer.tool_numbers() and 0 <= tray_id < 4}
+        before = self.store.ams_seen(printer.slug)
+        if now == before or scanned():
+            return
+        for spool_id, tool in now.items():
+            if before is not None and before.get(spool_id) == tool:
+                continue
+            spool = await self.spoolman.spool(spool_id)
+            target = self.target_name(printer, tool)
+            location = (spool or {}).get("location") or ""
+            # First look: there's no telling which is newer, so only fill in a missing location.
+            if spool is None or location == target or (before is None and location):
+                continue
+            if scanned():
+                return
+            await self.spoolman.set_location(spool_id, target)
+            result = Result(ok=True, spool=spool, target=target)
+            await self._remove_from_printers(spool_id, result, klipper_only=True)
+            notes = "; ".join(text for ok, text in result.steps if not ok)
+            self.store.log("ams-load", spool_id, target, spool_label(spool) + (f" ({notes})" if notes else ""))
+        for spool_id, tool in (before or {}).items():
+            if spool_id in now:
+                continue
+            spool = await self.spoolman.spool(spool_id)
+            # Scanned somewhere else in the meantime: leave that alone.
+            if spool is None or spool.get("location") != self.target_name(printer, tool):
+                continue
+            if scanned():
+                return
+            await self.spoolman.set_location(spool_id, self.s.unload_location or None)
+            self.store.log("ams-unload", spool_id, self.s.unload_location or "", spool_label(spool))
+        if not scanned():
+            self.store.save_ams_seen(printer.slug, now)
 
 
 def _clear_lines(printer: Printer, tool: int) -> list[str]:
