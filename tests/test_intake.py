@@ -112,7 +112,7 @@ def test_page_and_script_served(env):
     client, _ = env
     page = client.get("/intake")
     assert page.status_code == 200
-    assert '<script src="/static/intake.js" defer></script>' in page.text
+    assert '<script src="/static/intake.js?v=' in page.text
     assert "Connect TD-1" in page.text and 'href="/intake"' in page.text
     js = client.get("/static/intake.js")
     assert js.headers["content-type"].startswith("text/javascript")

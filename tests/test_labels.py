@@ -19,7 +19,7 @@ def test_spool_label(env):  # noqa: F811
     t = r.text
     assert "@page{size:50mm 30mm;margin:0}" in t and 'data-autoprint="1"' in t
     assert ">#7</div>" in t.replace('<span class="sw" style="background:#F4F2E6"></span>', "")
-    assert "Polymaker" in t and "PLA PLA Basic Jade White" in t and "TD 2.4" in t
+    assert "Polymaker" in t and ">PLA Basic Jade White<" in t and "TD 2.4" in t
     assert "https://spooltag.home.example/s/7" in t and "<svg" in t
     assert "<script>" not in t                                   # only the external app.js
 
@@ -48,3 +48,20 @@ def test_tool_and_storage_labels(env):  # noqa: F811
 def test_added_page_has_print_label(env):  # noqa: F811
     client, _ = env
     assert 'href="/label/s/7"' in client.get("/intake/added", params={"ids": "7"}).text
+
+
+def test_material_not_repeated(env):  # noqa: F811
+    client, fake = env
+    fake.spools[7]["filament"].update({"name": "PETG Dark Purple", "material": "PETG"})
+    t = client.get("/label/s/7").text
+    assert ">PETG Dark Purple<" in t and "PETG PETG" not in t
+    assert "Polymaker PETG Dark Purple" in client.get("/tags").text
+
+
+def test_scripts_are_versioned(env):  # noqa: F811
+    import re
+    client, _ = env
+    for page in ("/tags", "/label/l/dry-box-1", "/intake"):
+        assert re.search(r'<script src="/static/app\.js\?v=[0-9a-f]{10}" defer>', client.get(page).text), page
+    assert re.search(r'src="/static/intake\.js\?v=[0-9a-f]{10}"', client.get("/intake").text)
+    assert client.get("/static/app.js?v=whatever").status_code == 200

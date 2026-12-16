@@ -1,5 +1,6 @@
 """Server-rendered HTML for phones. No JS framework, no external assets."""
 from datetime import datetime
+import hashlib
 from html import escape
 from typing import Optional
 from zoneinfo import ZoneInfo
@@ -67,6 +68,14 @@ document.querySelectorAll('[data-q]').forEach(c=>c.style.display=c.dataset.q.inc
 """
 
 
+def versioned(path: str, content: str) -> str:
+    """/static/x.js?v=<content hash>: browsers fetch a new script as soon as it changes."""
+    return f"{path}?v={hashlib.sha256(content.encode()).hexdigest()[:10]}"
+
+
+APP_JS_URL = versioned("/static/app.js", APP_JS)
+
+
 # Favicon and web-app icons (files in app/static/, served from the site root by main.py).
 ICON_LINKS = ('<link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96">'
               '<link rel="icon" type="image/svg+xml" href="/favicon.svg">'
@@ -82,7 +91,7 @@ def page(title: str, body: str, refresh: Optional[int] = None, script: str = "")
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">{meta}'
             f'<title>{escape(title)}</title>{ICON_LINKS}<style>{CSS}</style>'
-            f'<script src="/static/app.js" defer></script>{extra}</head><body><main>'
+            f'<script src="{APP_JS_URL}" defer></script>{extra}</head><body><main>'
             f'<nav><a href="/">Status</a><a href="/tags">Tags</a><a href="/intake">Add spools</a>'
             f'<a href="/settings">Settings</a></nav>'
             f'{body}</main></body></html>')
@@ -263,7 +272,7 @@ def label_page(url: str, big: str, lines: list[str], color_hex: Optional[str] = 
     text = "".join(f'<div class="ln">{escape(l)}</div>' for l in lines if l)
     qr = segno.make(url, error="m").svg_inline(border=2, dark="#000", light="#fff", omitsize=True)
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Label: {escape(big)}</title>'
-            f'{ICON_LINKS}<style>{LABEL_CSS}</style><script src="/static/app.js" defer></script></head>'
+            f'{ICON_LINKS}<style>{LABEL_CSS}</style><script src="{APP_JS_URL}" defer></script></head>'
             f'<body data-autoprint="1"><div class="sheet"><div class="label"><div class="qr">{qr}</div>'
             f'<div class="txt"><div class="big">{dot}{escape(big)}</div>{text}</div></div></div>'
             f'<div class="help"><p><button class="print-now">Print</button></p>'

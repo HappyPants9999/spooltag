@@ -189,7 +189,7 @@ def register(app: FastAPI, spoolman_of: Callable[[Request], Spoolman], store_of:
 
     @app.get("/static/intake.js")
     async def intake_js():
-        return Response(INTAKE_JS, media_type="text/javascript", headers={"Cache-Control": "max-age=3600"})
+        return Response(INTAKE_JS, media_type="text/javascript", headers={"Cache-Control": "max-age=86400"})
 
     @app.get("/intake", response_class=HTMLResponse, dependencies=admin)
     async def intake_page():
@@ -392,7 +392,7 @@ def page() -> str:
  </div>
  <div id="spool-list"></div>
 </section>"""
-    return pages.page("Add spools", body, script="/static/intake.js")
+    return pages.page("Add spools", body, script=pages.versioned("/static/intake.js", INTAKE_JS))
 
 
 def added_page(base: str, spools: list[dict], error: str) -> str:

@@ -204,11 +204,19 @@ def _extra(obj: dict, key: str) -> Optional[str]:
     return raw.strip().strip('"') or None
 
 
+def material_and_name(fil: dict) -> str:
+    """"PLA Jade White" from material PLA + name "Jade White", without repeating the material when
+    the name already starts with it ("PETG Dark Purple", not "PETG PETG Dark Purple")."""
+    material = (fil.get("material") or "").strip()
+    name = (fil.get("name") or "").strip()
+    m, n = material.casefold(), name.casefold()
+    if not material or n == m or n.startswith(m + " "):
+        return name or material
+    return f"{material} {name}".strip()
+
+
 def spool_label(spool: dict) -> str:
     fil = spool.get("filament") or {}
     vendor = (fil.get("vendor") or {}).get("name")
-    name = fil.get("name")
-    if name and name.casefold() == (fil.get("material") or "").casefold():
-        name = None  # filament named after its material: "Bambu Lab ABS", not "Bambu Lab ABS ABS"
-    parts = [p for p in (vendor, fil.get("material"), name) if p]
+    parts = [p for p in (vendor, material_and_name(fil)) if p]
     return " ".join(parts) or f"Spool {spool.get('id')}"
