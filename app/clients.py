@@ -26,7 +26,8 @@ class Spoolman:
         r.raise_for_status()
         return r.json()
 
-    async def set_location(self, spool_id: int, location: str) -> None:
+    async def set_location(self, spool_id: int, location: Optional[str]) -> None:
+        """None clears the location."""
         r = await self.client.patch(f"{self.base}/api/v1/spool/{spool_id}", json={"location": location})
         r.raise_for_status()
 

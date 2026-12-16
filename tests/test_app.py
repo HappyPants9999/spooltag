@@ -214,7 +214,7 @@ def test_offline_printer_is_partial_and_other_printer_offline_is_fine(env):
     fake.down.add("v0")
     client.get("/s/42")
     r = client.get("/t/sv08/1")
-    assert "✓ Loaded" in r.text and "Voron V0 not reachable" in r.text
+    assert "✓ Loaded</h1>" in r.text and "Voron V0 not reachable" in r.text
     fake.down = {"printer"}
     client.get("/s/7")
     r = client.get("/t/sv08/4")
@@ -385,8 +385,165 @@ def test_ams_errors(ams):
     fake.down.add("bambuddy")
     client.get("/s/7")
     r = client.get("/t/sv08/2")                                     # AMS offline doesn't block Klipper
-    assert "✓ Loaded" in r.text and "P1S (Bambuddy) not reachable" in r.text
+    assert "✓ Loaded, but check below" in r.text and "⚠ P1S (Bambuddy) not reachable" in r.text
     assert "Bambuddy unreachable" in client.get("/").text
+
+
+def test_klipper_printer_off_warns_only_if_the_spool_was_in_it(env):
+    client, fake = env
+    client.get("/s/42"); client.get("/t/v0/0")
+    fake.down.add("v0")
+    client.get("/s/42")
+    r = client.get("/l/dry-box-1")
+    assert "✓ Stored, but check below" in r.text and "#42 was last in Voron V0 T0" in r.text
+    assert "<small>unknown</small>" in client.get("/").text          # off isn't the same as empty
+
+
+# Following what Bambuddy does by itself (RFID) ------------------------------------------------
+
+EDIT = {"kind": "bambuddy", "name": "P1S", "slug": "p1s", "mode": "edit", "num_tools": "4",
+        "moonraker_url": "http://bambuddy:8000", "remote_id": "3"}
+
+
+def follow(client):
+    client.portal.call(client.app.state.service.follow_ams)
+
+
+@pytest.fixture
+def followed(ams):
+    client, fake = ams
+    client.post("/settings/printers", data={**EDIT, "follow_ams": "on"})
+    follow(client)                                                  # first look: empty AMS
+    return client, fake
+
+
+def test_follow_is_off_by_default_and_saved(ams):
+    client, fake = ams
+    fake.ams[(3, 0, 1)] = 42
+    follow(client); follow(client)
+    assert fake.spools[42]["location"] == "Dry rack"
+    assert "name=\"follow_ams\" checked" not in client.get("/settings").text
+    client.post("/settings/printers", data={**EDIT, "follow_ams": "on"})
+    assert "name=\"follow_ams\" checked" in client.get("/settings").text
+
+
+def test_follow_rfid_load_move_and_unload(followed):
+    client, fake = followed
+    fake.ams[(3, 0, 1)] = 42
+    follow(client)
+    assert fake.spools[42]["location"] == "P1S AMS 2"
+    assert "ams-load" in client.get("/").text
+    fake.ams = {(3, 0, 3): 42}                                      # moved to another slot
+    follow(client)
+    assert fake.spools[42]["location"] == "P1S AMS 4"
+    fake.ams = {}
+    follow(client)
+    assert fake.spools[42]["location"] == "Dry rack"                # the unload location
+
+
+def test_follow_clears_location_without_an_unload_location(followed):
+    client, fake = followed
+    client.app.state.service.s.unload_location = ""
+    fake.ams[(3, 0, 0)] = 42
+    follow(client)
+    fake.ams = {}
+    follow(client)
+    assert fake.spools[42]["location"] is None
+
+
+def test_follow_takes_the_spool_out_of_a_klipper_tool(followed):
+    client, fake = followed
+    client.get("/s/42"); client.get("/t/sv08/3")
+    fake.ams[(3, 0, 0)] = 42
+    follow(client)
+    assert fake.lanes["printer"] == {} and fake.ams == {(3, 0, 0): 42}
+
+
+def test_follow_does_not_undo_scans(followed):
+    client, fake = followed
+    fake.ams[(3, 0, 1)] = 42
+    follow(client)
+    client.get("/s/42"); client.get("/l/dry-box-1")                 # takes it out of Bambuddy too
+    follow(client)
+    assert fake.spools[42]["location"] == "Dry box 1"
+    fake.ams[(3, 0, 1)] = 7
+    follow(client)
+    fake.down.add("bambuddy")
+    client.get("/s/7")
+    assert "⚠ P1S (Bambuddy) not reachable" in client.get("/l/dry-box-1").text
+    fake.down.clear()                                               # Bambuddy still lists 7, unchanged
+    follow(client)
+    assert fake.spools[7]["location"] == "Dry box 1"
+    assert "Spoolman: Dry box 1" in client.get("/").text            # and the page shows they disagree
+
+
+def test_follow_first_look_only_fills_missing_locations(ams):
+    client, fake = ams
+    fake.spools[7]["location"] = None
+    fake.ams = {(3, 0, 0): 7, (3, 0, 1): 42}
+    client.post("/settings/printers", data={**EDIT, "follow_ams": "on"})
+    follow(client)
+    assert fake.spools[7]["location"] == "P1S AMS 1" and fake.spools[42]["location"] == "Dry rack"
+
+
+def test_follow_retries_after_an_error_and_survives_a_restart(followed, tmp_path):
+    client, fake = followed
+    fake.ams[(3, 0, 1)] = 42
+    fake.down.add("bambuddy")
+    follow(client)
+    assert fake.spools[42]["location"] == "Dry rack"
+    fake.down.clear()
+    again = create_app(settings(tmp_path), transport=httpx.MockTransport(fake.handler))
+    with TestClient(again) as second:                               # loaded while spooltag was down
+        follow(second)
+    assert fake.spools[42]["location"] == "P1S AMS 2"
+
+
+def test_follow_gives_way_to_a_scan_that_started_meanwhile(followed):
+    client, fake = followed
+    service = client.app.state.service
+    fake.ams[(3, 0, 1)] = 42
+    real = service.spoolman.spool
+
+    async def spool(spool_id):
+        service._scans_started += 1                                 # a scan comes in during the read
+        return await real(spool_id)
+    service.spoolman.spool = spool
+    follow(client)
+    assert fake.spools[42]["location"] == "Dry rack"
+    service.spoolman.spool = real
+    follow(client)                                                  # next look catches up
+    assert fake.spools[42]["location"] == "P1S AMS 2"
+
+
+def test_follow_loop_runs_in_the_app(ams, monkeypatch, tmp_path):
+    import time
+    import app.main as main
+    client, fake = ams
+    client.post("/settings/printers", data={**EDIT, "follow_ams": "on"})
+    monkeypatch.setattr(main, "FOLLOW_SECONDS", 0.02)
+    fake.spools[42]["location"] = None
+    fake.ams[(3, 0, 1)] = 42
+    with TestClient(create_app(settings(tmp_path), transport=httpx.MockTransport(fake.handler))):
+        end = time.time() + 3
+        while fake.spools[42]["location"] is None and time.time() < end:
+            time.sleep(0.02)
+    assert fake.spools[42]["location"] == "P1S AMS 2"
+
+
+def test_backup_leaves_out_what_the_ams_held(followed, tmp_path):
+    import sqlite3
+    client, _ = followed
+    data = client.post("/settings/backup").content
+    db = sqlite3.connect(":memory:")
+    db.deserialize(data)
+    assert "ams_seen" not in {r[0] for r in db.execute("SELECT name FROM sqlite_master")}
+    assert db.execute("SELECT follow_ams FROM printers WHERE slug = 'p1s'").fetchone() == (1,)
+    r = client.post("/settings/restore", files={"backup": ("b.db", data)}, data={"confirm_replace": "on"})
+    assert r.status_code == 200, r.text
+    assert client.app.state.service.store.ams_seen("p1s") is None   # so the next look is a first look
+    follow(client)
+    assert client.app.state.service.store.ams_seen("p1s") == {}
 
 
 def test_ams_settings_need_bambuddy_id(env):
