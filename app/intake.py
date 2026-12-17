@@ -184,8 +184,10 @@ def _upstream(e: Exception) -> JSONResponse:
 
 
 def register(app: FastAPI, spoolman_of: Callable[[Request], Spoolman], store_of: Callable[[Request], Any],
-             base_of: Callable[[Request], str], admin: list) -> None:
-    """Add the intake routes. `admin` is main.py's admin dependency list."""
+             base_of: Callable[[Request], str], admin: list,
+             writer_box: Callable[[Request, str], tuple[str, str]]) -> None:
+    """Add the intake routes. `admin` is main.py's admin dependency list, `writer_box` its "Write tags
+    with" box (empty without a paired computer)."""
 
     @app.get("/static/intake.js")
     async def intake_js():
@@ -206,7 +208,8 @@ def register(app: FastAPI, spoolman_of: Callable[[Request], Spoolman], store_of:
                     spools.append(s)
         except httpx.HTTPError as e:
             error = f"Spoolman unreachable ({type(e).__name__})"
-        return HTMLResponse(added_page(base_of(request), spools, error))
+        return HTMLResponse(added_page(base_of(request), spools, error, *writer_box(
+            request, "Write all these tags" if len(spools) > 1 else "")))
 
     @app.get("/intake/api/catalog", dependencies=admin)
     async def catalog(request: Request):
@@ -395,13 +398,14 @@ def page() -> str:
     return pages.page("Add spools", body, script=pages.versioned("/static/intake.js", INTAKE_JS))
 
 
-def added_page(base: str, spools: list[dict], error: str) -> str:
+def added_page(base: str, spools: list[dict], error: str, box: str = "", script: str = "") -> str:
     if error:
         return pages.message("Spools added", f"The spools were added, but listing them failed: {error}")
     cards = "".join(
         pages.tag_card(f"{base}/s/{s['id']}",
                        f'{pages.swatch((s.get("filament") or {}).get("color_hex"))}#{s["id"]} {escape(spool_label(s))}',
-                       escape(s.get("location") or ""), label=f"/label/s/{s['id']}")
+                       escape(s.get("location") or ""), label=f"/label/s/{s['id']}",
+                       write=f"/s/{s['id']}" if box else "")
         for s in spools)
     fid = (spools[0].get("filament") or {}).get("id") if spools else None
     again = (f'<a href="/intake?filament={fid}"><button class="primary">Add another roll of this filament</button></a> '
@@ -410,9 +414,9 @@ def added_page(base: str, spools: list[dict], error: str) -> str:
     return pages.page("Spools added",
                       f'<h1 class="ok">✓ {n} spool{"" if n == 1 else "s"} added</h1>'
                       f'<div class="card">Write each spool\'s tag now: tap <b>Copy URL</b> on the phone, or scan '
-                      f'the QR code, then write it with NFC Tools (Custom URL).</div>{cards}'
+                      f'the QR code, then write it with NFC Tools (Custom URL).</div>{box}{cards}'
                       f'<div class="row" style="margin-top:12px;justify-content:flex-start">{again}'
-                      f'<a href="/intake"><button>Add a different spool</button></a></div>')
+                      f'<a href="/intake"><button>Add a different spool</button></a></div>', script=script)
 
 
 # The intake page's script (CSP: no inline script, so it is served as /static/intake.js).

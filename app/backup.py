@@ -34,11 +34,11 @@ MAX_BACKUP_BYTES = 10 * 1024 * 1024
 SQLITE_MAGIC = b"SQLite format 3\x00"
 SAFETY_DIR = "backups"
 KEEP_SAFETY = 5
-TRANSIENT = ("sessions", "scan_pending", "pending", "ams_seen")
+TRANSIENT = ("sessions", "scan_pending", "pending", "ams_seen", "writers")
 CLEAR_TRANSIENT = {"sessions": "DELETE FROM sessions", "scan_pending": "DELETE FROM scan_pending",
                    "pending": "DELETE FROM pending",
                    # Dropped, not emptied: older spooltag versions refuse tables they don't know.
-                   "ams_seen": "DROP TABLE ams_seen"}
+                   "ams_seen": "DROP TABLE ams_seen", "writers": "DROP TABLE writers"}
 KNOWN_TABLES = {"settings", "printers", "locations", "log", *TRANSIENT}
 TABLE_INFO = {"printers": 'PRAGMA table_info("printers")', "locations": 'PRAGMA table_info("locations")'}
 REQUIRED = {"printers": {"slug", "name", "moonraker_url", "api_key", "num_tools"},

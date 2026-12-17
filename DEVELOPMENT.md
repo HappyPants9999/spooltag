@@ -40,6 +40,8 @@ docker run --rm -p 8090:8000 -v "$PWD/data:/data" spooltag:dev
 | `app/store.py` | SQLite database: settings, printers, locations, per-device pending scans, sessions, log |
 | `app/intake.py` | The Add spools page (`/intake`): its JSON API, the page, and its script (`INTAKE_JS`, served as `/static/intake.js`) that reads the TD-1 with Web Serial |
 | `app/pages.py` | HTML pages. One shared `page()` head, CSS, and the only script (`APP_JS`, served as `/static/app.js`) |
+| `app/writers.py` | Writing NFC tags with a computer's reader: pairing, who is connected, write requests (in memory), page parts and script (`WRITER_JS`) |
+| `app/static/spooltag-writer.py` | The helper that runs on that computer: PC/SC through `ctypes`, NDEF on NTAG21x, command line. Standard library only; served at `/writer/spooltag-writer.py`. Raise `PROTOCOL` in both files if they stop understanding each other |
 | `app/websec.py` | Host allowlist, cross-site request checks, security headers, device cookie |
 | `app/auth.py` | Optional admin password: scrypt hashing, sessions, login rate limit |
 | `app/netguard.py` | Outgoing-request guard (SSRF): resolves, checks and pins addresses |
@@ -48,7 +50,7 @@ docker run --rm -p 8090:8000 -v "$PWD/data:/data" spooltag:dev
 | `app/admin.py` | `python -m app.admin reset-password` / `set-password` |
 | `app/config.py` | Settings and environment variables |
 | `app/static/` | Favicon and web-app icons, served from the site root |
-| `tests/` | `test_app.py` (scanning and integrations, with simulated services), `test_intake.py` (Add spools, with a simulated Spoolman), `test_security.py`, `test_backup.py`, `test_icons.py` |
+| `tests/` | `test_app.py` (scanning and integrations, with simulated services), `test_intake.py` (Add spools, with a simulated Spoolman), `test_security.py`, `test_backup.py`, `test_icons.py`, `test_writer.py` (the real helper against the app, with simulated tags) |
 
 ## Tests
 

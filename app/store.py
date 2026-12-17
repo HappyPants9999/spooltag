@@ -127,6 +127,10 @@ class Store:
                 db.execute("ALTER TABLE printers ADD COLUMN follow_ams INTEGER NOT NULL DEFAULT 0")
             # What each followed AMS held at the last look, as {spool id: slot} JSON. Left out of backups.
             db.execute("CREATE TABLE IF NOT EXISTS ams_seen (slug TEXT PRIMARY KEY, spools TEXT NOT NULL)")
+            # Computers paired for writing NFC tags. Left out of backups, so restoring an old one can't
+            # bring back a computer that was removed.
+            db.execute("CREATE TABLE IF NOT EXISTS writers (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE,"
+                       " token_hash TEXT NOT NULL UNIQUE, created REAL NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS locations (slug TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE,"
                        " position INTEGER NOT NULL DEFAULT 0)")
@@ -244,6 +248,26 @@ class Store:
     def save_ams_seen(self, slug: str, spools: dict[int, int]) -> None:
         with self._conn() as db:
             db.execute("INSERT OR REPLACE INTO ams_seen (slug, spools) VALUES (?, ?)", (slug, json.dumps(spools)))
+
+    # Computers that write NFC tags (only the SHA-256 of each token is stored) -------------
+
+    def writers(self) -> list[tuple[str, str, float]]:
+        """(id, name, paired at)"""
+        with self._conn() as db:
+            return db.execute("SELECT id, name, created FROM writers ORDER BY name COLLATE NOCASE").fetchall()
+
+    def add_writer(self, writer_id: str, name: str, token_hash: str) -> None:
+        with self._conn() as db:
+            db.execute("INSERT INTO writers VALUES (?, ?, ?, ?)", (writer_id, name, token_hash, time.time()))
+
+    def writer_by_token(self, token_hash: str) -> Optional[str]:
+        with self._conn() as db:
+            row = db.execute("SELECT id FROM writers WHERE token_hash = ?", (token_hash,)).fetchone()
+        return row[0] if row else None
+
+    def delete_writer(self, writer_id: str) -> None:
+        with self._conn() as db:
+            db.execute("DELETE FROM writers WHERE id = ?", (writer_id,))
 
     # Locations -----------------------------------------------------------------------------
 
