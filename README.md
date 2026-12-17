@@ -163,15 +163,50 @@ Browsers can't use these readers themselves, so a small helper program runs on t
 
 - A **PC/SC** reader, the standard for smart card readers. Spooltag doesn't depend on a brand or model. See [What has been tested](#what-has-been-tested).
 - **NTAG213, NTAG215 or NTAG216** stickers. The white "S50", "M1" or MIFARE Classic cards that come with many readers don't work.
-- **Python 3.9 or newer** on that computer. Windows and macOS have the smart card service built in. On Debian, Ubuntu or Linux Mint, run `sudo apt install pcscd`.
+- **Python 3.9 or newer** on that computer. Windows and macOS have the smart card service built in; on Linux, install `pcscd` (shown below).
 
 **Pair a computer**
 
-1. In **Settings → NFC writers**, click **Pair a computer**. The code works once, for 10 minutes.
-2. On that computer, download the helper from the link shown there, and run the two commands shown: one pairs, one starts the helper. On Windows, use `py` in place of `python3`.
-3. Leave it running. On a Linux desktop, `python3 spooltag-writer.py autostart on` starts it at every login. Elsewhere, add it to your login items.
+In **Settings → NFC writers**, click **Pair a computer**. The page shows the commands for your system with the address and code filled in, ready to copy. The code works once, for 10 minutes. The same commands, with `ADDRESS` for Spooltag's address and `CODE` for the code:
 
-You can pair several computers. Each appears under its own name (or the one given with `--name`), and the Tags page has a list to pick which one writes. It shows whether that computer is connected and has a reader. If a computer has several readers, pair it with `--reader` and part of the reader's name; `python3 spooltag-writer.py readers` lists them.
+**Windows** (in PowerShell; needs Python from [python.org](https://www.python.org/downloads/) or `winget install Python.Python.3.13`)
+
+```powershell
+mkdir -Force ~\spooltag; cd ~\spooltag
+curl.exe -fO ADDRESS/writer/spooltag-writer.py
+py spooltag-writer.py pair ADDRESS CODE
+py spooltag-writer.py autostart on     # start at every login, without a window
+py spooltag-writer.py                  # start now; leave the window open
+```
+
+**Linux with a desktop** (Debian, Ubuntu, Linux Mint)
+
+```bash
+sudo apt install pcscd curl
+mkdir -p ~/spooltag && cd ~/spooltag
+curl -fO ADDRESS/writer/spooltag-writer.py
+python3 spooltag-writer.py pair ADDRESS CODE
+python3 spooltag-writer.py autostart on     # start at every login
+python3 spooltag-writer.py                  # start now
+```
+
+**Raspberry Pi or Linux without a desktop** (works over SSH; Debian 12 or Raspberry Pi OS 12 and newer)
+
+```bash
+sudo apt install pcscd polkitd curl
+mkdir -p ~/spooltag && cd ~/spooltag
+curl -fO ADDRESS/writer/spooltag-writer.py
+python3 spooltag-writer.py pair ADDRESS CODE
+sudo python3 spooltag-writer.py service on  # run in the background, also after a restart
+```
+
+Linux normally lets only someone sitting at the computer use a smart card reader. `service on` adds a rule that allows it for your account too. `sudo python3 spooltag-writer.py service off` removes the service and the rule.
+
+**macOS:** the Linux commands without the `sudo` and `autostart` lines. To start it at login, add it to your login items.
+
+**Linux with an ACR122U** (or another PN532/PN533 reader), Raspberry Pi included, needs [one more step](#troubleshooting).
+
+You can pair several computers. Each appears under its own name (or the one given with `--name`), and the Tags page has a list to pick which one writes. It shows whether that computer is connected and has a reader. If a computer has several readers, pair it with `--reader` and part of the reader's name; the `readers` command lists them.
 
 **Writing**
 
@@ -503,8 +538,10 @@ On the Docker host, run `docker exec spooltag python -m app.admin reset-password
 The message says why. Only Spooltag backup files (or a `spooltag.db` from an older installation) can be restored, up to 10 MB. A backup from a newer Spooltag needs an updated Spooltag.
 
 **NFC writer: "No NFC reader found"**
-- Run `python3 spooltag-writer.py readers` on that computer. If the list is empty, the system doesn't see the reader.
-- **Linux with an ACR122U or another PN532/PN533 reader:** Linux loads its own driver, which keeps the reader from the smart card service. Turn that driver off, then unplug the reader and plug it in again:
+- Run the helper's `readers` command on that computer (`py spooltag-writer.py readers` on Windows, `python3 …` elsewhere). If the list is empty, the system doesn't see the reader.
+- **Windows:** the *Smart Card* service stops by itself while no reader is plugged in, and starts again when you plug one in. You don't need to change that service.
+- **Windows over Remote Desktop:** inside a Remote Desktop session, Windows shows the readers of the computer you're sitting at, not those of the one you're connected to. Let the helper start at login on the computer itself.
+- **Linux, Raspberry Pi included, with an ACR122U or another PN532/PN533 reader:** Linux loads its own driver, which keeps the reader from the smart card service. Turn that driver off, then unplug the reader and plug it in again:
   ```bash
   printf 'blacklist pn533_usb\nblacklist pn533\nblacklist nfc\n' | sudo tee /etc/modprobe.d/blacklist-nfc-reader.conf
   sudo modprobe -r pn533_usb pn533 nfc
@@ -512,7 +549,7 @@ The message says why. Only Spooltag backup files (or a `spooltag.db` from an old
   ```
 
 **NFC writer: "This user isn't allowed to use the smart card service"**
-- Start the helper from your desktop session. Linux often refuses it over SSH or as a system service.
+- Linux refuses readers to programs started over SSH. Start the helper from your desktop session, or run it in the background with `sudo python3 spooltag-writer.py service on`.
 
 **NFC writer: "not connected"**
 - The helper isn't running on that computer, or can't reach Spooltag. Start it in a terminal: it prints what's wrong.
@@ -525,7 +562,7 @@ The message says why. Only Spooltag backup files (or a `spooltag.db` from an old
 | Klipper/Moonraker `lane_data`, Klipper variables (single- and multi-tool) | Yes, against a simulated Moonraker | Not yet verified on a printer |
 | Spoolman locations | Yes, against a simulated Spoolman | Not yet verified |
 | Bambu AMS via Bambuddy | Yes, against a simulated Bambuddy API | Not yet verified with an AMS |
-| Writing tags from a computer | Yes: the real helper with the real Linux PC/SC service, a virtual reader and simulated NTAG213/215/216 tags | Not yet verified with a physical reader or tag, or on Windows or macOS |
+| Writing tags from a computer | Yes: the real helper with the real Linux PC/SC service, a virtual reader and simulated NTAG213/215/216 tags; starting, reporting and running in the background also on Windows, macOS and Linux without a desktop | Not yet verified with a physical reader or tag |
 | OrcaSlicer filament sync and PipSpool Slot Sync | Not part of Spooltag's tests | Not yet verified end to end |
 | NFC tag taps on Android and iOS | Simulated with the headers those browsers send | Not yet verified on phones |
 | Adding spools, SpoolmanDB lookup, saving TD and colour | Yes, against a simulated Spoolman; the page in Chrome with a simulated TD-1 | Not yet verified with a TD-1 / TD1S |

@@ -378,7 +378,35 @@ def picker(writers: list[dict], several: str = "") -> str:
             f'<button type="button" id="write-close">Cancel</button></div></dialog>')
 
 
-def settings_section(writers: list[dict], base: str, code: str = "") -> str:
+def instructions(base: str, code: str, agent: str) -> str:
+    """The commands for each system, with the one this browser runs on opened."""
+    url = f"{base}/writer/spooltag-writer.py"
+    pair = f"spooltag-writer.py pair {base} {code}"
+    unix = f"mkdir -p ~/spooltag && cd ~/spooltag\ncurl -fO {url}\npython3 {pair}\n"
+    systems = [
+        ("Windows", "Windows" in agent,
+         f"mkdir -Force ~\\spooltag; cd ~\\spooltag\ncurl.exe -fO {url}\npy {pair}\n"
+         f"py spooltag-writer.py autostart on\npy spooltag-writer.py",
+         "In PowerShell. Needs Python from python.org (or: winget install Python.Python.3.13). The fourth line "
+         "starts the helper at every login, the last one starts it now. Windows stops its smart card service "
+         "while no reader is plugged in; that's normal."),
+        ("Linux with a desktop", "Linux" in agent and "Android" not in agent,
+         "sudo apt install pcscd curl\n" + unix + "python3 spooltag-writer.py autostart on\npython3 spooltag-writer.py",
+         "For Debian, Ubuntu, Linux Mint. The last line starts it now, the one before at every login. An ACR122U "
+         "needs one more step: see Troubleshooting in the README."),
+        ("Raspberry Pi or Linux without a desktop", False,
+         "sudo apt install pcscd polkitd curl\n" + unix + "sudo python3 spooltag-writer.py service on",
+         "Works over SSH. The last line runs the helper in the background, also after a restart. An ACR122U needs "
+         "one more step: see Troubleshooting in the README."),
+        ("macOS", "Mac OS X" in agent and "Mobile" not in agent, unix + "python3 spooltag-writer.py",
+         "To start it at login, add it to your login items."),
+    ]
+    return "".join(f'<details{" open" if is_open else ""}><summary>{escape(name)}</summary>'
+                   f'<pre style="overflow-x:auto"><code>{escape(commands)}</code></pre><p class="dim">{escape(note)}</p>'
+                   f'</details>' for name, is_open, commands, note in systems)
+
+
+def settings_section(writers: list[dict], base: str, code: str = "", agent: str = "") -> str:
     rows = "".join(
         f'<li class="row"><span><b>{escape(w["name"])}</b> {mark(w)}</span>'
         f'<form method="post" action="/settings/writers/{escape(w["id"])}/delete" '
@@ -386,12 +414,11 @@ def settings_section(writers: list[dict], base: str, code: str = "") -> str:
         f'<button class="danger">Remove</button></form></li>' for w in writers)
     listed = f'<div class="card"><ul class="plain">{rows}</ul></div>' if rows else ""
     shown = (f'<div class="card"><h3>Pair a computer</h3><div class="big"><code>{escape(code)}</code></div>'
-             f'<p class="dim">Works once, for 10 minutes. On the computer with the reader:</p><ol>'
-             f'<li>Download <a href="/writer/spooltag-writer.py">spooltag-writer.py</a>.</li>'
-             f'<li>In that folder, run<br><code>python3 spooltag-writer.py pair {escape(base)} {escape(code)}</code></li>'
-             f'<li>Then start it and leave it running:<br><code>python3 spooltag-writer.py</code></li></ol>'
-             f'<p class="dim">It appears under the computer\'s own name. Add <code>--name Workbench</code> to the '
-             f'first command for another one.</p></div>' if code else "")
+             f'<p class="dim">Works once, for 10 minutes. On the computer with the reader:</p>'
+             f'{instructions(base, code, agent)}'
+             f'<p class="dim">You can also <a href="/writer/spooltag-writer.py">download the helper</a> here. '
+             f'It appears under the computer\'s own name. Add <code>--name Workbench</code> to the '
+             f'pair command for another one.</p></div>' if code else "")
     return (f'<h2 id="writers">NFC writers (optional)</h2>'
             f'<p class="dim">Write tags from a computer with a USB NFC reader. It needs a small helper program on '
             f'that computer. Writing tags with a phone works without any of this.</p>{listed}{shown}'

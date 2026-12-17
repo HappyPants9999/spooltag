@@ -481,7 +481,8 @@ def create_app(settings: Optional[Settings] = None,
         store = svc(request).store
         return HTMLResponse(pages.settings(settings, store.printers(), store.locations(), notice, error,
                                            has_password=password_set(store), writers=writers.settings_section(
-                                               app.state.writer_status(request), tag_base(request), pair_code),
+                                               app.state.writer_status(request), tag_base(request), pair_code,
+                                               request.headers.get("user-agent", "")),
                                            script=writer_js if store.writers() or pair_code else ""), code)
 
     @app.get("/settings", response_class=HTMLResponse, dependencies=admin)

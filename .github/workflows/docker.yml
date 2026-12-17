@@ -26,6 +26,26 @@ jobs:
           pip install -r requirements-dev.txt
           pytest -q
 
+  helper:
+    # The optional NFC helper runs on people's own computers, so try it on each system.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Smart card service with a virtual reader
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q pcscd polkitd vsmartcard-vpcd
+      - name: Run the helper
+        run: python tests/helper_os_check.py
+
   smoke:
     # Builds the image and runs it the way compose.yaml does, starting from a root-owned
     # 0.3-style data folder, to prove the non-root migration and the scan guards end to end.
