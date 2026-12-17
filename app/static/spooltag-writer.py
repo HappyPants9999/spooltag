@@ -7,6 +7,9 @@ install with pip. It works with any reader the system's smart card service (PC/S
     python3 spooltag-writer.py pair http://192.168.1.10:7913 ABCD-EFGH     once; code from Settings
     python3 spooltag-writer.py                                             leave this running
 
+On Windows, type py instead of python3. To start it by itself: "autostart on" (Windows, Linux
+desktops) or "sudo ... service on" (Linux without a desktop, e.g. a Raspberry Pi).
+
 It only connects out to your Spooltag, and opens no port. It asks Spooltag for something to write
 every two seconds, and asks again right before it writes, so a cancelled or expired request is never
 written. It writes only Spooltag tag addresses, replaces other data only after you confirm it for
@@ -19,15 +22,18 @@ import os
 import re
 import socket
 import ssl
+import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-VERSION = "1.0"
+VERSION = "1.1"
 PROTOCOL = 1
 POLL_SECONDS = 2.0
+PYTHON = "py" if sys.platform == "win32" else "python3"
+EXIT_UNPAIRED = 3           # tells systemd not to start it again
 TAG_URL_RE = re.compile(r"^https?://[^/\s?#@]+(/[^\s?#]*)?/(s/[0-9]{1,10}|t/[a-z0-9-]{1,32}/[0-9]{1,3}|l/[a-z0-9-]{1,32})$")
 
 
@@ -99,6 +105,8 @@ class PCSC:
             raise TagGone()
         if code in NO_SERVICE:
             self.close()
+            if sys.platform == "win32":     # Windows stops the service itself while no reader is attached
+                raise ReaderError(no_reader_text())
             raise ReaderError("The smart card service isn't running (on Linux: sudo systemctl start pcscd.socket)")
         if code in NO_READER:
             raise ReaderError(no_reader_text())
@@ -106,7 +114,8 @@ class PCSC:
             raise ReaderError("Another program is using the reader")
         if code == 0x8010006A:
             raise ReaderError("This user isn't allowed to use the smart card service (start the helper from your "
-                              "desktop session, not over SSH or as a system service)")
+                              "desktop session, or without a desktop set it up with: sudo python3 "
+                              "spooltag-writer.py service on)")
         self.close()
         raise ReaderError("Smart card error 0x%08X" % code)
 
@@ -168,6 +177,9 @@ def no_reader_text():
     if sys.platform.startswith("linux") and os.path.exists("/sys/module/pn533_usb"):
         return ("No NFC reader found. Linux's own pn533_usb driver is loaded and can hold the reader; "
                 "see Troubleshooting in Spooltag's README")
+    if sys.platform == "win32" and ctypes.windll.user32.GetSystemMetrics(0x1000):     # SM_REMOTESESSION
+        return ("No NFC reader found. In a Remote Desktop session, Windows hides this computer's own readers; "
+                "start the helper at the computer itself")
     return "No NFC reader found"
 
 
@@ -512,12 +524,33 @@ def pair(args):
     ca_file = os.path.abspath(args.ca_file) if args.ca_file else ""
     answer = Server(url, ca_file=ca_file).post("/api/writer/pair", {"code": args.code, "name": args.name})
     save_config({"url": url, "token": answer["token"], "reader": args.reader, "ca_file": ca_file})
-    print("Paired as “%s”. Start the helper with: python3 %s" % (answer["name"], sys.argv[0]))
+    print("Paired as “%s”. Start the helper with: %s %s" % (answer["name"], PYTHON, sys.argv[0]))
+
+
+def autostart_windows(on):
+    import winreg
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
+        if on:
+            quiet = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")     # runs without a window
+            python = quiet if os.path.exists(quiet) else sys.executable
+            winreg.SetValueEx(key, "SpooltagWriter", 0, winreg.REG_SZ, '"%s" "%s"' % (python, os.path.abspath(__file__)))
+        else:
+            try:
+                winreg.DeleteValue(key, "SpooltagWriter")
+            except FileNotFoundError:
+                pass
 
 
 def autostart(args):
+    if sys.platform == "win32":
+        if args.state == "on":
+            load_config()
+        autostart_windows(args.state == "on")
+        print("The helper starts the next time you log in, without a window. Keep this file where it is."
+              if args.state == "on" else "The helper no longer starts by itself.")
+        return
     if not sys.platform.startswith("linux"):
-        sys.exit("This works on Linux desktops only. Elsewhere, add the helper to your login items yourself.")
+        sys.exit("This works on Windows and Linux desktops. On a Mac, add the helper to your login items yourself.")
     path = os.path.join(os.path.dirname(config_path()), "autostart", "spooltag-writer.desktop")
     if args.state == "off":
         if os.path.exists(path):
@@ -535,6 +568,59 @@ def autostart(args):
     print("The helper starts the next time you log in.")
 
 
+UNIT_PATH = "/etc/systemd/system/spooltag-writer.service"
+RULE_PATH = "/etc/polkit-1/rules.d/50-spooltag-writer.rules"
+
+
+def service_files(user, python, script):
+    """(systemd unit, polkit rule) to run the helper as `user` without a desktop session."""
+    def quote(path):
+        return '"' + path.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$") + '"'
+    unit = ("[Unit]\nDescription=Spooltag NFC writer\nWants=network-online.target\nAfter=network-online.target\n\n"
+            "[Service]\nUser=%s\nExecStart=%s %s run\nRestart=always\nRestartSec=10\n"
+            "RestartPreventExitStatus=%d\nNoNewPrivileges=yes\nProtectSystem=strict\nPrivateTmp=yes\n\n"
+            "[Install]\nWantedBy=multi-user.target\n" % (user, quote(python), quote(script), EXIT_UNPAIRED))
+    # Linux lets only people sitting at the computer use smart card readers; this adds one user.
+    rule = ('polkit.addRule(function(action, subject) {\n'
+            '    if ((action.id == "org.debian.pcsc-lite.access_pcsc" ||\n'
+            '         action.id == "org.debian.pcsc-lite.access_card") && subject.user == %s) {\n'
+            '        return polkit.Result.YES;\n    }\n});\n' % json.dumps(user))
+    return unit, rule
+
+
+def service(args):
+    if not sys.platform.startswith("linux") or not os.path.isdir("/run/systemd/system"):
+        sys.exit("This is for Linux with systemd. Use “autostart on” on Windows.")
+    user = os.environ.get("SUDO_USER", "")
+    if os.geteuid() != 0 or user in ("", "root"):
+        sys.exit("Run this with sudo, from the account that paired the helper.")
+
+    def systemctl(*command):
+        subprocess.run(("systemctl",) + command, check=False)
+    if args.state == "off":
+        systemctl("disable", "--now", "spooltag-writer.service")
+        for path in (UNIT_PATH, RULE_PATH):
+            if os.path.exists(path):
+                os.remove(path)
+        systemctl("daemon-reload")
+        print("The helper no longer runs in the background.")
+        return
+    if not os.path.exists(os.path.join(os.path.expanduser("~" + user), ".config", "spooltag-writer.json")):
+        sys.exit("Pair first, without sudo: python3 %s pair ..." % sys.argv[0])
+    if not os.path.isdir(os.path.dirname(RULE_PATH)):
+        sys.exit("The folder /etc/polkit-1/rules.d is missing. Install the smart card service first "
+                 "(sudo apt install pcscd polkitd); this needs Debian 12, Raspberry Pi OS 12 or newer.")
+    for path, text in zip((UNIT_PATH, RULE_PATH), service_files(user, sys.executable, os.path.abspath(__file__))):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(path, 0o644)                    # polkit runs as its own user and has to read its rule
+    systemctl("daemon-reload")
+    systemctl("enable", "spooltag-writer.service")
+    systemctl("restart", "spooltag-writer.service")
+    print("The helper now runs in the background and starts with the computer.\n"
+          "See what it's doing with: journalctl -u spooltag-writer -f")
+
+
 def main():
     parser = argparse.ArgumentParser(prog="spooltag-writer", description="Writes NFC tags for Spooltag.")
     parser.add_argument("--version", action="version", version=VERSION)
@@ -547,7 +633,9 @@ def main():
     p.add_argument("--ca-file", default="", help="certificate file, if Spooltag uses your own certificate authority")
     commands.add_parser("run", help="wait for tags to write (the default)")
     commands.add_parser("readers", help="list the readers this computer has")
-    p = commands.add_parser("autostart", help="start at login (Linux desktops)")
+    p = commands.add_parser("autostart", help="start at login (Windows, Linux desktops)")
+    p.add_argument("state", choices=["on", "off"])
+    p = commands.add_parser("service", help="run in the background (Linux without a desktop; needs sudo)")
     p.add_argument("state", choices=["on", "off"])
     commands.add_parser("unpair", help="forget the pairing on this computer")
     args = parser.parse_args()
@@ -561,6 +649,8 @@ def main():
             print("\n".join(names) or no_reader_text())
         elif args.command == "autostart":
             autostart(args)
+        elif args.command == "service":
+            service(args)
         elif args.command == "unpair":
             if os.path.exists(config_path()):
                 os.remove(config_path())
@@ -570,7 +660,8 @@ def main():
             Helper(Server(config["url"], config["token"], config.get("ca_file", "")), PCSC,
                    config.get("reader", "")).run()
     except Revoked as e:
-        sys.exit("%s Pair this computer again from Spooltag's Settings." % (e or "Spooltag refused this computer."))
+        print("%s Pair this computer again from Spooltag's Settings." % (e or "Spooltag refused this computer."))
+        sys.exit(EXIT_UNPAIRED)
     except (ServerError, ReaderError) as e:
         sys.exit(str(e))
     except KeyboardInterrupt:

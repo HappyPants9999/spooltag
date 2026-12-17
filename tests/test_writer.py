@@ -482,3 +482,22 @@ def test_helper_download_and_config_file(world, tmp_path, monkeypatch):
     if os.name == "posix":
         assert os.stat(sw.config_path()).st_mode & 0o777 == 0o600
     assert sw.load_config() == {"token": "t"}
+
+
+def test_instructions_for_each_system(world):
+    client, _ = world
+
+    def opened(agent):
+        page = client.post("/settings/writers/pair", headers={"User-Agent": agent}).text
+        assert "py spooltag-writer.py pair " + BASE in page and "service on" in page and "curl.exe" in page
+        return [p.split("</summary>")[0] for p in page.split("<details open><summary>")[1:]]
+    assert opened("Mozilla/5.0 (Windows NT 10.0; Win64; x64)") == ["Windows"]
+    assert opened("Mozilla/5.0 (X11; Linux x86_64)") == ["Linux with a desktop"]
+    assert opened("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)") == ["macOS"]
+    assert opened("Mozilla/5.0 (Linux; Android 16; Pixel 9)") == []
+
+
+def test_service_files_quote_paths():
+    unit, rule = sw.service_files("glen", "/usr/bin/python3", "/home/glen/50% of $x/spooltag-writer.py")
+    assert 'ExecStart="/usr/bin/python3" "/home/glen/50%% of $$x/spooltag-writer.py" run' in unit
+    assert "User=glen" in unit and 'subject.user == "glen"' in rule
