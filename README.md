@@ -136,7 +136,7 @@ Open **Tags** (`/tags`) and write one tag for each tool, AMS slot and storage lo
 | Page | What it shows |
 |---|---|
 | **Status** (`/`) | Each printer's tools or AMS slots with the loaded spool, its colour and a **Clear** button; storage locations with spool counts; recent scans. Refreshes every 30 seconds. |
-| **Tags** (`/tags`) | The address and QR code of every tool, AMS slot, storage location and Spoolman spool, each with **Copy URL** and **Print label** buttons, and a filter box for spools. |
+| **Tags** (`/tags`) | The address and QR code of every tool, AMS slot, storage location and Spoolman spool, each with **Copy URL** and **Print label** buttons, and a filter box for spools. With a [paired computer](#writing-tags-from-a-computer-optional), also **Write tag**. |
 | **Add spools** (`/intake`) | Add spools to Spoolman (new vendor and filament if needed, with a SpoolmanDB lookup) and save BTT TD-1 / TD1S readings. See [Adding spools and TD-1 readings](#adding-spools-and-td-1-readings). |
 | **Settings** (`/settings`) | General settings, printers, storage locations, admin password, backup & restore. |
 | `/locations/<id>` | The spools stored in one location. Scanning a storage tag on its own shows the same list. |
@@ -152,6 +152,35 @@ Write tool, AMS slot and storage tags once. They never change unless you delete 
 For spools, either stick a tag on each spool, or keep one tag per dry box or holder and rewrite it when its spool changes.
 
 To check a tag, tap it with the phone. A spool tag should show the spool and ask for a second scan.
+
+### Writing tags from a computer (optional)
+
+If you have a USB NFC reader, Spooltag's web page can write tags with it: click **Write tag** next to any tag, put the sticker on the reader, done. You don't need this if you write tags with a phone, and none of it shows until you pair a computer.
+
+Browsers can't use these readers themselves, so a small helper program runs on the computer with the reader. It's one Python file with nothing to install through pip. It connects out to Spooltag and opens no port, so Spooltag can run anywhere on your network.
+
+**What you need**
+
+- A **PC/SC** reader, the standard for smart card readers. Spooltag doesn't depend on a brand or model. See [What has been tested](#what-has-been-tested).
+- **NTAG213, NTAG215 or NTAG216** stickers. The white "S50", "M1" or MIFARE Classic cards that come with many readers don't work.
+- **Python 3.9 or newer** on that computer. Windows and macOS have the smart card service built in. On Debian, Ubuntu or Linux Mint, run `sudo apt install pcscd`.
+
+**Pair a computer**
+
+1. In **Settings → NFC writers**, click **Pair a computer**. The code works once, for 10 minutes.
+2. On that computer, download the helper from the link shown there, and run the two commands shown: one pairs, one starts the helper. On Windows, use `py` in place of `python3`.
+3. Leave it running. On a Linux desktop, `python3 spooltag-writer.py autostart on` starts it at every login. Elsewhere, add it to your login items.
+
+You can pair several computers. Each appears under its own name (or the one given with `--name`), and the Tags page has a list to pick which one writes. It shows whether that computer is connected and has a reader. If a computer has several readers, pair it with `--reader` and part of the reader's name; `python3 spooltag-writer.py readers` lists them.
+
+**Writing**
+
+- **A request lasts about a minute.** If no tag comes, or you cancel or close the page, nothing is written. The helper asks Spooltag again right before writing, so it can't act on an old request later.
+- **A used tag is never replaced silently.** The page shows what's on it, and you choose **Replace what's on it** or put another tag on. Your answer counts only for that tag.
+- **Every tag is read back** after writing. Tags are never locked, so you can reuse them.
+- **Write every spool tag shown** on the Tags page goes through the spools in the list, one tag after another. Use the filter box first to narrow it down.
+
+**Remove a computer** in Settings → NFC writers. It's cut off at once. Pairings aren't part of a backup, so pair again after a restore.
 
 ### Printing labels
 
@@ -473,6 +502,21 @@ On the Docker host, run `docker exec spooltag python -m app.admin reset-password
 **A restore is refused**
 The message says why. Only Spooltag backup files (or a `spooltag.db` from an older installation) can be restored, up to 10 MB. A backup from a newer Spooltag needs an updated Spooltag.
 
+**NFC writer: "No NFC reader found"**
+- Run `python3 spooltag-writer.py readers` on that computer. If the list is empty, the system doesn't see the reader.
+- **Linux with an ACR122U or another PN532/PN533 reader:** Linux loads its own driver, which keeps the reader from the smart card service. Turn that driver off, then unplug the reader and plug it in again:
+  ```bash
+  printf 'blacklist pn533_usb\nblacklist pn533\nblacklist nfc\n' | sudo tee /etc/modprobe.d/blacklist-nfc-reader.conf
+  sudo modprobe -r pn533_usb pn533 nfc
+  sudo systemctl restart pcscd
+  ```
+
+**NFC writer: "This user isn't allowed to use the smart card service"**
+- Start the helper from your desktop session. Linux often refuses it over SSH or as a system service.
+
+**NFC writer: "not connected"**
+- The helper isn't running on that computer, or can't reach Spooltag. Start it in a terminal: it prints what's wrong.
+
 ## What has been tested
 
 | Area | Automated tests (simulated services) | Physical hardware |
@@ -481,6 +525,7 @@ The message says why. Only Spooltag backup files (or a `spooltag.db` from an old
 | Klipper/Moonraker `lane_data`, Klipper variables (single- and multi-tool) | Yes, against a simulated Moonraker | Not yet verified on a printer |
 | Spoolman locations | Yes, against a simulated Spoolman | Not yet verified |
 | Bambu AMS via Bambuddy | Yes, against a simulated Bambuddy API | Not yet verified with an AMS |
+| Writing tags from a computer | Yes: the real helper with the real Linux PC/SC service, a virtual reader and simulated NTAG213/215/216 tags | Not yet verified with a physical reader or tag, or on Windows or macOS |
 | OrcaSlicer filament sync and PipSpool Slot Sync | Not part of Spooltag's tests | Not yet verified end to end |
 | NFC tag taps on Android and iOS | Simulated with the headers those browsers send | Not yet verified on phones |
 | Adding spools, SpoolmanDB lookup, saving TD and colour | Yes, against a simulated Spoolman; the page in Chrome with a simulated TD-1 | Not yet verified with a TD-1 / TD1S |

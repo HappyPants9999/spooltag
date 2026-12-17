@@ -1,7 +1,8 @@
 """Server-rendered HTML for phones. No JS framework, no external assets."""
-from datetime import datetime
 import hashlib
-from html import escape
+import re
+from datetime import datetime
+from html import escape, unescape
 from typing import Optional
 from zoneinfo import ZoneInfo
 
@@ -46,6 +47,9 @@ pre.log{max-height:12em;overflow:auto;font-size:.8rem;background:var(--bg);paddi
 .dbres button,button.pick,#fil-suggest button{text-align:left}
 button.pick{display:block;width:100%;margin:6px 0;padding:10px}button.pick.on{border-color:var(--accent)}
 #fil-suggest button{margin:0 0 8px}
+dialog{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:12px;padding:18px;width:min(92vw,30em)}
+dialog::backdrop{background:rgba(0,0,0,.55)}dialog h3{margin-top:0}#write-current{overflow-wrap:anywhere}#write-current:empty{display:none}
+dialog .row{justify-content:flex-end;gap:8px;flex-wrap:wrap}
 """
 
 
@@ -237,11 +241,16 @@ def qr_svg(url: str) -> str:
     return segno.make(url, error="m").svg_inline(scale=3, border=2, dark="#000", light="#fff")
 
 
-def tag_card(url: str, title: str, sub: str = "", q: str = "", label: str = "") -> str:
-    """`label`: path of this tag's printable label page (/label/...), shown as a Print label button."""
+def tag_card(url: str, title: str, sub: str = "", q: str = "", label: str = "", write: str = "") -> str:
+    """`label`: path of this tag's printable label page (/label/...), shown as a Print label button.
+    `write`: its tag path (/s/42), shown as a Write tag button for a paired computer."""
     qattr = f' data-q="{escape(q)}"' if q else ""
     lbl = (f' <a href="{escape(label)}" target="_blank" rel="noopener"><button type="button">Print label</button></a>'
            if label else "")
+    if write:
+        what = unescape(re.sub(r"<[^>]*>", "", title))
+        lbl += (f' <button type="button" class="write" data-write="{escape(write)}" data-label="{escape(what)}">'
+                f'Write tag</button>')
     return (f'<div class="card tag"{qattr}>{qr_svg(url)}<div><b>{title}</b>'
             f'{"<br><span class=dim>" + sub + "</span>" if sub else ""}<br><code>{escape(url)}</code>'
             f'<br><button class="copy" data-url="{escape(url)}">Copy URL</button>{lbl}</div></div>')
@@ -286,22 +295,25 @@ def label_page(url: str, big: str, lines: list[str], color_hex: Optional[str] = 
 
 
 def tags(base: str, printers: list[Printer], locations: list[Location], spools: list[dict],
-         error: Optional[str]) -> str:
+         error: Optional[str], writer_box: str = "", script: str = "") -> str:
+    """`writer_box`: the "Write tags with" box when a computer is paired; every tag then gets a Write button."""
+    on = '<select id="writer"' in writer_box
     parts = ['<h1>Tag URLs</h1><div class="card"><b>Writing a tag</b><ol style="margin:.4em 0 0;padding-left:1.3em">'
              '<li>Tap <b>Copy URL</b> (on the phone), or scan the QR code with the phone\'s camera and copy the link.</li>'
              '<li>In NFC Tools: <b>Write → Add a record → Custom URL</b>, paste, OK.</li>'
              '<li>Tap <b>Write</b> and hold the phone to the tag.</li></ol>'
              '<p class="dim" style="margin:.5em 0 0">Tool and storage tags are written once; spool tags '
-             'whenever a box gets a new spool.</p></div>']
+             'whenever a box gets a new spool.</p></div>', writer_box]
     for p in printers:
         cards = "".join(tag_card(f"{base}/t/{p.slug}/{t}", f"{escape(p.name)} {escape(p.tool_label(t))}",
-                                 label=f"/label/t/{p.slug}/{t}")
+                                 label=f"/label/t/{p.slug}/{t}", write=f"/t/{p.slug}/{t}" if on else "")
                         for t in p.tool_numbers())
         what = "AMS slot" if p.is_ams else "tool"
         parts.append(f'<h2>{escape(p.name)}</h2><details open><summary>{p.num_tools} {what} tag'
                      f'{"" if p.num_tools == 1 else "s"}</summary>{cards}</details>')
     if locations:
-        cards = "".join(tag_card(f"{base}/l/{l.slug}", escape(l.name), label=f"/label/l/{l.slug}")
+        cards = "".join(tag_card(f"{base}/l/{l.slug}", escape(l.name), label=f"/label/l/{l.slug}",
+                                 write=f"/l/{l.slug}" if on else "")
                         for l in locations)
         parts.append(f'<h2>Storage</h2>{cards}')
     spool_cards = "".join(
@@ -309,11 +321,11 @@ def tags(base: str, printers: list[Printer], locations: list[Location], spools: 
                   f'{swatch((s.get("filament") or {}).get("color_hex"))}#{s["id"]} {escape(spool_label(s))}',
                   escape(s.get("location") or ""),
                   (spool_label(s) + " " + str(s["id"]) + " " + (s.get("location") or "")).lower(),
-                  label=f"/label/s/{s['id']}")
+                  label=f"/label/s/{s['id']}", write=f"/s/{s['id']}" if on else "")
         for s in sorted(spools, key=lambda s: s["id"]))
     err = f'<div class="card bad">{escape(error)}</div>' if error else ""
     parts.append(f'<h2>Spools</h2>{err}<input id="q" placeholder="Filter spools…">{spool_cards}')
-    return page("Tags", "".join(parts))
+    return page("Tags", "".join(parts), script=script if on else "")
 
 
 def general_form(s: Settings) -> str:
@@ -392,7 +404,7 @@ def backup_section() -> str:
 
 
 def settings(general: Settings, printers: list[Printer], locations: list[Location], notice: str = "",
-             error: str = "", has_password: bool = False) -> str:
+             error: str = "", has_password: bool = False, writers: str = "", script: str = "") -> str:
     msg = (f'<div class="card bad">{escape(error)}</div>' if error else
            f'<div class="card ok">{escape(notice)}</div>' if notice else "")
 
@@ -465,7 +477,7 @@ def settings(general: Settings, printers: list[Printer], locations: list[Locatio
                 f'<div style="margin-top:10px"><button class="primary">Add location</button></div></form></div>'
                 f'<p class="dim">Short ids are fixed once created because they\'re written onto tags. '
                 f'To change one, remove it, add it again and rewrite the tag.</p>'
-                f'{admin_section(has_password)}{backup_section()}')
+                f'{writers}{admin_section(has_password)}{backup_section()}', script=script)
 
 
 def confirm_scan(what: str, action: str) -> str:

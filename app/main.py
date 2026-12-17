@@ -34,7 +34,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.datastructures import UploadFile
 
-from . import backup, intake, pages
+from . import backup, intake, pages, writers
 from .auth import (HASH_KEY, MIN_LENGTH, SESSION_COOKIE, SESSION_DAYS, LoginLimiter, hash_password, is_admin,
                    new_session, password_set, safe_next, token_hash, verify_password)
 from .clients import Spoolman, material_and_name
@@ -96,6 +96,7 @@ def create_app(settings: Optional[Settings] = None,
     settings = settings or load_settings()
     resolver = resolver or system_resolve
     limiter = LoginLimiter()
+    hub = writers.Hub()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -422,7 +423,8 @@ def create_app(settings: Optional[Settings] = None,
             spools, error = await service.spoolman.spools(), None
         except httpx.HTTPError as e:
             spools, error = [], f"Spoolman unreachable ({type(e).__name__})"
-        return pages.tags(base, service.store.printers(), service.store.locations(), spools, error)
+        return pages.tags(base, service.store.printers(), service.store.locations(), spools, error,
+                          *writer_box(request, "Write every spool tag shown"))
 
     # Login -------------------------------------------------------------------------------
 
@@ -474,10 +476,13 @@ def create_app(settings: Optional[Settings] = None,
 
     # Settings ----------------------------------------------------------------------------
 
-    def settings_page(request: Request, notice: str = "", error: str = "", code: int = 200) -> HTMLResponse:
+    def settings_page(request: Request, notice: str = "", error: str = "", code: int = 200,
+                      pair_code: str = "") -> HTMLResponse:
         store = svc(request).store
         return HTMLResponse(pages.settings(settings, store.printers(), store.locations(), notice, error,
-                                           has_password=password_set(store)), code)
+                                           has_password=password_set(store), writers=writers.settings_section(
+                                               app.state.writer_status(request), tag_base(request), pair_code),
+                                           script=writer_js if store.writers() or pair_code else ""), code)
 
     @app.get("/settings", response_class=HTMLResponse, dependencies=admin)
     async def settings_view(request: Request, saved: str = ""):
@@ -688,10 +693,47 @@ def create_app(settings: Optional[Settings] = None,
             if upload_path and os.path.exists(upload_path):
                 os.remove(upload_path)
 
+    # Writing NFC tags with a computer's reader (see writers.py) ----------------------------
+
+    writer_js = pages.versioned("/static/writer.js", writers.WRITER_JS)
+
+    @app.get("/static/writer.js")
+    async def writer_script():
+        return Response(writers.WRITER_JS, media_type="text/javascript",
+                        headers={"Cache-Control": "max-age=3600"})
+
+    def writer_box(request: Request, several: str = "") -> tuple[str, str]:
+        """(the "Write tags with" box, its script); empty until a computer is paired."""
+        if not svc(request).store.writers():
+            return "", ""
+        if not is_admin(request, svc(request).store):
+            return ('<p><a href="/login?' + urlencode({"next": request.url.path}) + '">Log in</a> '
+                    'to write tags with a computer.</p>', "")
+        return writers.picker(app.state.writer_status(request), several), writer_js
+
+    def resolve_tag(request: Request, path: str) -> tuple[str, str, Optional[int], str]:
+        """(url, label, spool id, error) for the path of one of spooltag's own tags."""
+        service = svc(request)
+        if m := re.fullmatch(r"/s/([0-9]{1,10})", path):
+            if 1 <= int(m[1]) <= MAX_SPOOL_ID:
+                return tag_base(request) + f"/s/{int(m[1])}", f"spool #{int(m[1])}", int(m[1]), ""
+        elif m := re.fullmatch(r"/t/([a-z0-9-]{1,32})/([0-9]{1,3})", path):
+            printer, n, problem = tool_ref(service, m[1], m[2])
+            if printer is None:
+                return "", "", None, problem
+            return (tag_base(request) + f"/t/{printer.slug}/{n}", f"{printer.name} {printer.tool_label(n)}",
+                    None, "")
+        elif m := re.fullmatch(r"/l/([a-z0-9-]{1,32})", path):
+            if location := service.store.location(m[1]):
+                return tag_base(request) + f"/l/{location.slug}", location.name, None, ""
+        return "", "", None, "That isn't one of Spooltag's tags."
+
+    writers.register(app, hub, lambda r: svc(r).store, resolve_tag, settings_page, saved, admin)
+
     # Intake: add spools and TD-1 readings (see intake.py) ----------------------------------
 
     intake.register(app, lambda r: svc(r).spoolman, lambda r: svc(r).store,
-                    lambda r: settings.base_url or str(r.base_url).rstrip("/"), admin)
+                    tag_base, admin, writer_box)
 
     @app.get("/healthz", response_class=PlainTextResponse)
     async def healthz():
