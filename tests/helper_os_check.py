@@ -58,6 +58,7 @@ def next_poll(seconds=25):
 
 def main():
     global revoked
+    sys.stdout.reconfigure(errors="replace")
     threading.Thread(target=HTTPServer(("127.0.0.1", 8123), Spooltag).serve_forever, daemon=True).start()
     assert helper("pair", URL, "ABCD-EFGH", "--name", "ci").returncode == 0
     listed = helper("readers")
