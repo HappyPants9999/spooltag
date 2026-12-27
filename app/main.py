@@ -38,7 +38,7 @@ from . import backup, intake, pages, writers
 from .auth import (HASH_KEY, MIN_LENGTH, SESSION_COOKIE, SESSION_DAYS, LoginLimiter, hash_password, is_admin,
                    new_session, password_set, safe_next, token_hash, verify_password)
 from .clients import Spoolman, material_and_name
-from .config import Settings, load_settings, split_hosts, valid_timezone
+from .config import LABEL_SIZES, Settings, load_settings, split_hosts, valid_timezone
 from .netguard import GuardedTransport, Resolver, check_url, system_resolve, url_shape_error
 from .service import Service
 from .store import BAMBUDDY, KLIPPER, SLUG_RE, Location, Printer, Store, slugify
@@ -380,7 +380,7 @@ def create_app(settings: Optional[Settings] = None,
             svc(request).store.clear_pending(device)
         return RedirectResponse("/", status_code=303)
 
-    # Printable labels (50 x 30 mm, QR + text) for every tag on /tags --------------------
+    # Printable labels (QR + text, sized by the Label size setting) for every tag on /tags --------------------
 
     def tag_base(request: Request) -> str:
         return settings.base_url or str(request.base_url).rstrip("/")
@@ -398,7 +398,7 @@ def create_app(settings: Optional[Settings] = None,
         lines = [(fil.get("vendor") or {}).get("name") or "", material_and_name(fil),
                  f"TD {td:g}" if td is not None else ""]
         return HTMLResponse(pages.label_page(f"{tag_base(request)}/s/{spool_id}", f"#{spool_id}", lines,
-                                             fil.get("color_hex")))
+                                             fil.get("color_hex"), settings.label_size))
 
     @app.get("/label/t/{printer_slug}/{tool}", response_class=HTMLResponse)
     async def label_tool(request: Request, printer_slug: str, tool: int):
@@ -406,14 +406,15 @@ def create_app(settings: Optional[Settings] = None,
         if printer is None or tool not in printer.tool_numbers():
             return HTMLResponse(pages.message("Label", "No such printer tool or AMS slot."), 404)
         return HTMLResponse(pages.label_page(f"{tag_base(request)}/t/{printer.slug}/{tool}",
-                                             printer.tool_label(tool), [printer.name]))
+                                             printer.tool_label(tool), [printer.name], size=settings.label_size))
 
     @app.get("/label/l/{location_slug}", response_class=HTMLResponse)
     async def label_location(request: Request, location_slug: str):
         loc = svc(request).store.location(location_slug)
         if loc is None:
             return HTMLResponse(pages.message("Label", "No such storage location."), 404)
-        return HTMLResponse(pages.label_page(f"{tag_base(request)}/l/{loc.slug}", loc.name, ["Storage"]))
+        return HTMLResponse(pages.label_page(f"{tag_base(request)}/l/{loc.slug}", loc.name, ["Storage"],
+                                             size=settings.label_size))
 
     @app.get("/tags", response_class=HTMLResponse)
     async def tags(request: Request):
@@ -496,7 +497,8 @@ def create_app(settings: Optional[Settings] = None,
     async def save_general(request: Request, spoolman_url: str = Form(...), base_url: str = Form(""),
                            location_format: str = Form(...), unload_location: str = Form(""),
                            pending_timeout: str = Form(...), timezone: str = Form(""),
-                           extra_hosts: str = Form(""), allow_public_urls: Optional[str] = Form(None)):
+                           extra_hosts: str = Form(""), allow_public_urls: Optional[str] = Form(None),
+                           label_size: str = Form("")):
         spoolman_url, base_url = spoolman_url.strip().rstrip("/"), base_url.strip().rstrip("/")
         location_format, timezone = location_format.strip(), timezone.strip()
         allow_public = allow_public_urls is not None
@@ -519,13 +521,16 @@ def create_app(settings: Optional[Settings] = None,
         if timezone and not valid_timezone(timezone):
             return settings_page(request, error=f"'{timezone}' isn't a time zone name "
                                                 f"(use one like America/Denver).", code=400)
+        label_size = label_size or settings.label_size
+        if label_size not in LABEL_SIZES:
+            return settings_page(request, error="Pick one of the listed label sizes.", code=400)
         hosts = split_hosts(extra_hosts)
         if bad_hosts := [h for h in hosts if not (HOSTNAME_RE.match(h) or is_ip(h))]:
             return settings_page(request, error=f"Not a host name: {', '.join(bad_hosts)}", code=400)
         values = {"spoolman_url": spoolman_url, "base_url": base_url, "location_format": location_format,
                   "unload_location": unload_location.strip(), "pending_timeout": str(int(pending_timeout)),
                   "timezone": timezone, "extra_hosts": " ".join(hosts),
-                  "allow_public_urls": "1" if allow_public else "0"}
+                  "allow_public_urls": "1" if allow_public else "0", "label_size": label_size}
         # Don't let a save lock out the page it was made from.
         trial = Settings(**{**settings.__dict__})
         trial.apply(values)

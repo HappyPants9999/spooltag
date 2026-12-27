@@ -64,7 +64,12 @@ class LegacyPrinter:
 
 # General settings kept in the database, in the order the Settings page shows them.
 GENERAL = ("spoolman_url", "base_url", "location_format", "unload_location", "pending_timeout", "timezone",
-           "extra_hosts", "allow_public_urls")
+           "extra_hosts", "allow_public_urls", "label_size")
+
+# Printable label pages, width x length in mm. 62 mm is the full width of Brother DK-22205 / DK-2205 tape.
+LABEL_SIZES = {"50x30": "50 × 30 mm label",
+               "62x65": "62 mm tape, 65 mm long, text across the tape",
+               "62x30": "62 mm tape, 30 mm long, text across the tape"}
 
 
 @dataclass
@@ -80,6 +85,7 @@ class Settings:
     timezone: str = ""      # IANA name, e.g. America/Denver; empty = the container's local time
     extra_hosts: str = ""   # host names (besides IP addresses and the tag base URL's) the UI answers to
     allow_public_urls: bool = False   # service URLs may point at public internet addresses
+    label_size: str = "50x30"         # a key of LABEL_SIZES
     env_allowed_hosts: list[str] = field(default_factory=list)   # ALLOWED_HOSTS; not stored
     admin_password_seed: str = ""     # ADMIN_PASSWORD; not stored as text
 
@@ -101,6 +107,9 @@ class Settings:
                     continue
             elif key == "allow_public_urls":
                 self.allow_public_urls = value.strip().lower() in ("1", "true", "yes", "on")
+            elif key == "label_size":
+                if value in LABEL_SIZES:
+                    self.label_size = value
             elif key.endswith("_url"):
                 setattr(self, key, value.strip().rstrip("/"))
             else:
