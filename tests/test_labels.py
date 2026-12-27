@@ -1,4 +1,4 @@
-"""Printable 50 x 30 mm labels (/label/...) and the Print label buttons on /tags."""
+"""Printable labels (/label/...) and the Print label buttons on /tags."""
 from tests.test_intake import env  # noqa: F401  (fixture: app with a simulated Spoolman, storage "Dry box 1")
 
 
@@ -65,3 +65,26 @@ def test_scripts_are_versioned(env):  # noqa: F811
         assert re.search(r'<script src="/static/app\.js\?v=[0-9a-f]{10}" defer>', client.get(page).text), page
     assert re.search(r'src="/static/intake\.js\?v=[0-9a-f]{10}"', client.get("/intake").text)
     assert client.get("/static/app.js?v=whatever").status_code == 200
+
+
+def test_label_size_setting(env):  # noqa: F811
+    from tests.test_security import GENERAL
+    client, _ = env
+    form = {**GENERAL, "base_url": "https://spooltag.home.example"}
+    for size, css in (("62x65", "62mm 65mm"), ("62x30", "62mm 30mm"), ("50x30", "50mm 30mm")):
+        assert client.post("/settings/general", data={**form, "label_size": size}).status_code == 200
+        assert f'<option value="{size}" selected>' in client.get("/settings").text
+        for path in ("/label/s/7", "/label/t/sv08/3", "/label/l/dry-box-1"):
+            t = client.get(path).text
+            assert f"@page{{size:{css};margin:0}}" in t and f'class="label s{size}"' in t and "%W" not in t
+    client.post("/settings/general", data={**form, "label_size": "62x65"})
+    client.post("/settings/general", data=form)                  # a form without the field keeps the size
+    assert "size:62mm 65mm" in client.get("/label/s/7").text
+    assert client.post("/settings/general", data={**form, "label_size": "9x9"}).status_code == 400
+
+
+def test_unknown_stored_label_size_is_ignored():
+    from app.config import load_settings
+    s = load_settings()
+    s.apply({"label_size": "}</style>"})
+    assert s.label_size == "50x30"

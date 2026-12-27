@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 import segno
 
 from .clients import spool_label
-from .config import Settings, valid_timezone
+from .config import LABEL_SIZES, Settings, valid_timezone
 from .store import BAMBUDDY, KLIPPER, Location, Printer
 
 CSS = """
@@ -256,12 +256,14 @@ def tag_card(url: str, title: str, sub: str = "", q: str = "", label: str = "", 
             f'<br><button class="copy" data-url="{escape(url)}">Copy URL</button>{lbl}</div></div>')
 
 
-# A 50 x 30 mm label: QR code on the left, text on the right. Printed straight from the browser
-# (Brother QL, Dymo, Zebra... installed as a normal printer); @page sets the paper size.
+# A label: QR code on the left, text on the right (62x65: QR code above the text). Printed straight from
+# the browser (Brother QL, Dymo, Zebra... installed as a normal printer); @page sets the paper size.
+# CUPS turns a page that is wider than long by 90 degrees when the paper is longer than wide, as paper
+# sizes for continuous tape usually are. 62x65 is longer than wide so that it is never turned.
 LABEL_CSS = """
-@page{size:50mm 30mm;margin:0}
+@page{size:%Wmm %Hmm;margin:0}
 *{box-sizing:border-box}html,body{margin:0;background:#fff;color:#000}
-.label{width:50mm;height:30mm;display:flex;align-items:center;gap:1.2mm;padding:1.2mm 1.6mm 1.2mm 1mm;
+.label{width:%Wmm;height:%Hmm;display:flex;align-items:center;gap:1.2mm;padding:1.2mm 1.6mm 1.2mm 1mm;
  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;overflow:hidden;background:#fff}
 .label .qr{width:27.5mm;height:27.5mm;flex:none}.label .qr svg{width:100%;height:100%;display:block}
 .label .txt{min-width:0;flex:1;line-height:1.12}
@@ -270,26 +272,35 @@ LABEL_CSS = """
  overflow:hidden;margin-top:.5mm;overflow-wrap:anywhere}
 .label .sw{display:inline-block;width:3.2mm;height:3.2mm;border-radius:50%;border:.25mm solid #000;
  margin-right:1mm;vertical-align:.1mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.s62x30{gap:1.5mm;padding:1.2mm 3mm 1.2mm 2mm}.s62x30 .big{font-size:17pt}.s62x30 .ln{font-size:9.5pt}
+.s62x65{flex-direction:column;justify-content:center;gap:0;padding:2mm 3mm}
+.s62x65 .qr{width:38mm;height:38mm}.s62x65 .txt{flex:none;width:100%;text-align:center}
+.s62x65 .big{font-size:20pt}.s62x65 .ln{font-size:11pt}.s62x65 .sw{width:4.5mm;height:4.5mm}
 @media screen{body{background:#e9e9e9;padding:24px;font-family:system-ui,sans-serif}
- .sheet{transform:scale(2.4);transform-origin:top left;width:50mm;height:30mm;margin-bottom:calc(30mm * 1.4 + 24px);
+ .sheet{transform:scale(2.4);transform-origin:top left;width:%Wmm;height:%Hmm;margin-bottom:calc(%Hmm * 1.4 + 24px);
   box-shadow:0 1px 4px rgba(0,0,0,.3)}
  .help{max-width:34em;font-size:14px;color:#333}.help button{font:inherit;padding:6px 12px}}
 @media print{.help{display:none}.sheet{transform:none}}
 """
 
 
-def label_page(url: str, big: str, lines: list[str], color_hex: Optional[str] = None) -> str:
-    """Printable label. `big` and `lines` are plain text (escaped here)."""
+def label_page(url: str, big: str, lines: list[str], color_hex: Optional[str] = None,
+               size: str = "50x30") -> str:
+    """Printable label. `big` and `lines` are plain text (escaped here). `size`: a key of LABEL_SIZES."""
+    width, height = size.split("x")
+    css = LABEL_CSS.replace("%W", width).replace("%H", height)
+    paper = (f'{width} × {height} mm labels' if size == "50x30" else
+             f'a paper size 62 mm wide and {height} mm long' + (' or longer' if size == "62x65" else ''))
     dot = (f'<span class="sw" style="background:#{escape(color_hex[:6])}"></span>'
            if color_hex and all(c in "0123456789abcdefABCDEF" for c in color_hex[:6]) and len(color_hex) >= 6 else "")
     text = "".join(f'<div class="ln">{escape(l)}</div>' for l in lines if l)
     qr = segno.make(url, error="m").svg_inline(border=2, dark="#000", light="#fff", omitsize=True)
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Label: {escape(big)}</title>'
-            f'{ICON_LINKS}<style>{LABEL_CSS}</style><script src="{APP_JS_URL}" defer></script></head>'
-            f'<body data-autoprint="1"><div class="sheet"><div class="label"><div class="qr">{qr}</div>'
+            f'{ICON_LINKS}<style>{css}</style><script src="{APP_JS_URL}" defer></script></head>'
+            f'<body data-autoprint="1"><div class="sheet"><div class="label s{size}"><div class="qr">{qr}</div>'
             f'<div class="txt"><div class="big">{dot}{escape(big)}</div>{text}</div></div></div>'
             f'<div class="help"><p><button class="print-now">Print</button></p>'
-            f'<p>In the print dialog pick your label printer and 50 × 30 mm labels, with margins <b>None</b> '
+            f'<p>In the print dialog pick your label printer and {paper}, with margins <b>None</b> '
             f'and scale <b>100%</b> (Chrome: More settings). The QR code opens <code>{escape(url)}</code>, '
             f'the same address as the NFC tag.</p></div></body></html>')
 
@@ -330,6 +341,8 @@ def tags(base: str, printers: list[Printer], locations: list[Location], spools: 
 
 def general_form(s: Settings) -> str:
     chk = " checked" if s.allow_public_urls else ""
+    sizes = "".join(f'<option value="{k}"{" selected" if k == s.label_size else ""}>{escape(v)}</option>'
+                    for k, v in LABEL_SIZES.items())
     return (f'<div class="card"><form method="post" action="/settings/general">'
             f'<label>Spoolman URL</label><input name="spoolman_url" required value="{escape(s.spoolman_url)}"'
             f' placeholder="http://10.10.2.176:7912">'
@@ -345,6 +358,7 @@ def general_form(s: Settings) -> str:
             f' min="10" max="3600" required value="{s.pending_timeout}"></div>'
             f'<div><label>Time zone for the scan log (empty = server time)</label>'
             f'<input name="timezone" value="{escape(s.timezone)}" placeholder="America/Denver"></div></div>'
+            f'<label>Label size (Print label buttons)</label><select name="label_size">{sizes}</select>'
             f'<label>Other host names this page is opened by (IP addresses and the tag base URL\'s host'
             f' always work)</label>'
             f'<input name="extra_hosts" value="{escape(s.extra_hosts)}" placeholder="spooltag.lan">'

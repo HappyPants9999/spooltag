@@ -219,9 +219,14 @@ You can pair several computers. Each appears under its own name (or the one give
 
 ### Printing labels
 
-Every tag on the Tags page (and every spool on the Add spools result page) has a **Print label** button. It opens a 50 × 30 mm label in a new tab: the tag's QR code on the left; on the right the spool number with a colour dot, vendor, material and name, and TD if it's set (for tools and AMS slots: `T3` or `AMS 2` and the printer name; for storage: the location name). The print dialog opens by itself.
+Every tag on the Tags page (and every spool on the Add spools result page) has a **Print label** button. It opens a label in a new tab, 50 × 30 mm unless you choose another size: the tag's QR code on the left; on the right the spool number with a colour dot, vendor, material and name, and TD if it's set (for tools and AMS slots: `T3` or `AMS 2` and the printer name; for storage: the location name). The print dialog opens by itself.
 
 Pick your label printer (Brother QL, Dymo, Zebra and the like, installed as a normal printer on the computer) and 50 × 30 mm labels, and set margins to **None** and scale to **100%** (in Chrome under *More settings*). The QR code holds the same address as the NFC tag, so a label works as a QR tag too. Bluetooth label makers that only print from their own phone app (Niimbot, Phomemo…) can't be printed to from a browser.
+
+**62 mm continuous tape** (Brother DK-22205, DK-2205 and compatible): choose one of the 62 mm sizes under Settings → General → **Label size**. The text then runs across the tape.
+
+- **65 mm long**: a large QR code with the text below it. Pick any paper size that is 62 mm wide and at least 65 mm long. It prints the right way round without changes to the printer.
+- **30 mm long**: uses less tape, but the printer needs a 62 × 30 mm paper size. With a longer paper size, Linux (CUPS) turns the label 90° and it prints along the tape again.
 
 ### QR codes instead of NFC
 
@@ -371,6 +376,7 @@ Everything is configured on the **Settings** page and stored in Spooltag's datab
 | Spoolman location for a tool | `{printer} T{tool}` | The location text for a loaded spool. Only `{printer}` and `{tool}` can be used. |
 | Location for a replaced or cleared spool | *(empty: leave it)* | e.g. `Dry rack` |
 | Seconds to wait for the second scan | `120` | 10 to 3600 |
+| Label size | `50 × 30 mm label` | What **Print label** makes; the 62 mm sizes are for continuous tape, see [Printing labels](#printing-labels) |
 | Time zone | *(the container's)* | For the scan log and backup file names, e.g. `Europe/Berlin` |
 | Other host names | *(none)* | Host names you open Spooltag by, e.g. `spooltag.local`. IP addresses and the tag base URL's host always work. |
 | Allow public addresses | off | Lets service URLs point at public internet addresses. Normally Spoolman, Moonraker and Bambuddy are on your own network. |
