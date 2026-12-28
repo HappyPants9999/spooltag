@@ -218,6 +218,28 @@ def test_confirm_dialogs_use_data_attribute_only():
 
 # M3: scans from different phones don't mix; pairing is atomic -----------------------------------
 
+def test_phone_can_turn_off_the_confirm_page(env):
+    client, fake, _ = env
+    assert "Confirm this scan" in client.get("/s/42", headers=EVIL_NAV).text
+    client.post("/s/42", headers=SAME_ORIGIN_FORM)                         # just this once
+    assert "Confirm this scan" in client.get("/t/sv08/3", headers=EVIL_NAV).text
+    assert "Loaded" in client.post("/t/sv08/3?trust=1", headers=SAME_ORIGIN_FORM).text
+    assert "Now scan a tool" in client.get("/s/42", headers=EVIL_NAV).text  # Android 16+ tag tap
+    assert "Loaded" in client.get("/t/sv08/5", headers=EVIL_NAV).text
+    assert lane(fake, 5) == 42
+    # still guarded: a website that names itself, hidden requests and cross-site forms
+    assert "Confirm this scan" in client.get("/s/42", headers={**EVIL_NAV, "Referer": "https://evil.example/"}).text
+    for headers in (EVIL_IMG, EVIL_FETCH):
+        assert client.get("/s/42", headers=headers).status_code == 403
+
+
+def test_other_sites_cannot_turn_off_the_confirm_page(env):
+    client, _, _ = env
+    assert client.post("/s/42?trust=1", headers=EVIL_FORM).status_code == 403
+    assert "Confirm this scan" in client.get("/s/42?trust=1", headers=EVIL_NAV).text
+    assert "Confirm this scan" in client.get("/s/42", headers=EVIL_NAV).text
+
+
 def test_two_phones_scanning_at_once(env):
     client, fake, app = env
     alice, bob = TestClient(app), TestClient(app)

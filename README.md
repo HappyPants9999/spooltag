@@ -469,7 +469,7 @@ Spooltag is designed for a **home network you trust**. **Don't expose it to the 
 
 ### What's protected
 
-- **Other websites can't make your browser change Spooltag.** Forms only accept requests from Spooltag's own pages. Tag addresses can't carry a secret, so scans check the browser's fetch metadata: a tag tap, QR scan, bookmark or typed address acts immediately. A scan address loaded by another website is refused if it's hidden (an image or script). If you followed a link from another site, Spooltag shows a **Confirm this scan?** page instead.
+- **Other websites can't make your browser change Spooltag.** Forms only accept requests from Spooltag's own pages. Tag addresses can't carry a secret, so scans check the browser's fetch metadata: a tag tap, QR scan, bookmark or typed address acts immediately. A scan address loaded by another website is refused if it's hidden (an image or script). If you followed a link from another site, Spooltag shows a **Confirm this scan?** page instead. You can turn that page off for one phone, because newer Android versions report tag taps the same way. A website that hides where its link came from could then trigger a scan on that phone if you open the link.
 - **DNS rebinding:** the web page refuses host names it doesn't know.
 - **Optional admin password** for Settings, backup/restore and the **Clear** buttons. Tag scanning never needs it.
   - It's stored as an scrypt hash. Logins are HttpOnly, `SameSite=Strict` cookies that last 30 days.
@@ -509,7 +509,10 @@ You opened it by a name that isn't allowed yet. Open it by IP address and add th
 Both scans must open in the same browser on the same phone, within the timeout (120 seconds by default). Private tabs, blocked cookies, or one tag opening in another app's built-in browser stop pairing. The Status page shows *Waiting for a second scan after …* while a scan from that browser is waiting.
 
 **A tag tap shows "Confirm this scan?"**
-The browser reported that another website started the request. Tap **Yes, scan it** if you meant it. If this happens on every tag tap, please [open an issue](#reporting-a-problem) with your phone, browser and how the tag is opened.
+Newer Android versions open tags as ordinary links, so Chrome can't tell Spooltag whether you tapped a tag or followed a link on a website. Tap **Scan, and don't ask again on this phone** once. To undo it, clear Chrome's site data for Spooltag.
+
+**Android shows an "open link" notification for every tag**
+Android 17 does this for every tag that holds a web address. Spooltag can't turn it off.
 
 **A printer shows an error on the Status page, or a load shows a red line**
 - Check the Moonraker URL in Settings.
