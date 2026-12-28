@@ -19,5 +19,12 @@
       "type": "image/png",
       "purpose": "maskable"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Scan tags",
+      "short_name": "Scan",
+      "url": "/scan"
+    }
   ]
 }

@@ -136,6 +136,7 @@ Open **Tags** (`/tags`) and write one tag for each tool, AMS slot and storage lo
 | Page | What it shows |
 |---|---|
 | **Status** (`/`) | Each printer's tools or AMS slots with the loaded spool, its colour and a **Clear** button; storage locations with spool counts; recent scans. Refreshes every 30 seconds. |
+| **Scan** (`/scan`) | Reads one tag after another without leaving the page. See [Scanning without leaving the page](#scanning-without-leaving-the-page). |
 | **Tags** (`/tags`) | The address and QR code of every tool, AMS slot, storage location and Spoolman spool, each with **Copy URL** and **Print label** buttons, and a filter box for spools. With a [paired computer](#writing-tags-from-a-computer-optional), also **Write tag**. |
 | **Add spools** (`/intake`) | Add spools to Spoolman (new vendor and filament if needed, with a SpoolmanDB lookup) and save BTT TD-1 / TD1S readings. See [Adding spools and TD-1 readings](#adding-spools-and-td-1-readings). |
 | **Settings** (`/settings`) | General settings, printers, storage locations, admin password, backup & restore. |
@@ -242,6 +243,15 @@ Scan the spool, then the tool or AMS slot (or the other way round). Spooltag the
 - If another spool was in that tool, it's moved to the **unload location** from Settings (if you set one).
 
 If a printer is switched off, the Spoolman location is still set. The page shows a red line for the printer step, so you know to scan again later.
+
+### Scanning without leaving the page
+
+Open **Scan** in Chrome on an Android phone, tap **Start scanning** once and allow NFC. After that, just hold the phone to one tag after another: a spool, then its tool or storage tag, then the next spool. Android shows no notification while the page is open, and the screen stays on. Each result appears on the page, with a short sound (two rising notes: done; two low notes: a problem).
+
+- It needs `https`, or Chrome won't let a page read tags. iPhones and other browsers don't support it; tapping tags the normal way still works there.
+- The page only reads tags while it's on screen and the phone is unlocked.
+- **Start over** forgets a first scan that's waiting for its second one.
+- For quick access, add Spooltag to the home screen. Holding its icon then offers **Scan tags**.
 
 ### Unloading and moving spools
 

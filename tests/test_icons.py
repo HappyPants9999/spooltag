@@ -87,10 +87,11 @@ def test_manifest(env):
     m = json.loads((Path(STATIC_DIR) / "site.webmanifest").read_text(encoding="utf-8"))
     assert m["name"] == "Spooltag" and m["short_name"] == "Spooltag"
     assert set(m) <= {"name", "short_name", "icons", "theme_color", "background_color", "display",
-                      "start_url", "scope", "id"}                 # nothing that asks for capabilities
+                      "start_url", "scope", "id", "shortcuts"}    # nothing that asks for capabilities
     assert m["theme_color"].lower() == "#f6f6f4" and m["background_color"].lower() == "#f6f6f4"   # page bg
     assert m.get("start_url", "/") == "/" and m.get("scope", "/") == "/"
     assert "//" not in json.dumps(m)                               # no external URLs
+    assert [x["url"] for x in m["shortcuts"]] == ["/scan"] and client.get("/scan").status_code == 200
     sizes = set()
     for icon in m["icons"]:
         assert icon["src"].startswith("/") and not icon["src"].startswith("//")
