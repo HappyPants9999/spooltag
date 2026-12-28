@@ -13,6 +13,7 @@ the page off for this browser. See websec.py.
 
 Pages
   GET  /                          every printer's tools, storage, recent scans
+  GET  /scan                      read tags inside the page, one after another (scan.py)
   GET  /locations/{location}      what's stored in a location
   GET  /tags                      tag URLs + QR codes
   GET  /settings                  general settings, printers, storage, admin password (admin)
@@ -35,7 +36,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.datastructures import UploadFile
 
-from . import backup, intake, pages, writers
+from . import backup, intake, pages, scan, writers
 from .auth import (HASH_KEY, MIN_LENGTH, SESSION_COOKIE, SESSION_DAYS, LoginLimiter, hash_password, is_admin,
                    new_session, password_set, safe_next, token_hash, verify_password)
 from .clients import Spoolman, material_and_name
@@ -336,6 +337,14 @@ def create_app(settings: Optional[Settings] = None,
     async def app_js():
         return Response(pages.APP_JS, media_type="text/javascript",
                         headers={"Cache-Control": "max-age=86400"})
+
+    @app.get("/scan", response_class=HTMLResponse)
+    async def scan_page(request: Request):
+        return scan.page(tag_base(request))
+
+    @app.get("/static/scan.js")
+    async def scan_js():
+        return Response(scan.SCAN_JS, media_type="text/javascript", headers={"Cache-Control": "max-age=86400"})
 
     @app.get("/", response_class=HTMLResponse)
     async def status(request: Request):

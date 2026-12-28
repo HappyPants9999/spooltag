@@ -96,7 +96,7 @@ def page(title: str, body: str, refresh: Optional[int] = None, script: str = "")
             f'<meta name="viewport" content="width=device-width,initial-scale=1">{meta}'
             f'<title>{escape(title)}</title>{ICON_LINKS}<style>{CSS}</style>'
             f'<script src="{APP_JS_URL}" defer></script>{extra}</head><body><main>'
-            f'<nav><a href="/">Status</a><a href="/tags">Tags</a><a href="/intake">Add spools</a>'
+            f'<nav><a href="/">Status</a><a href="/scan">Scan</a><a href="/tags">Tags</a><a href="/intake">Add spools</a>'
             f'<a href="/settings">Settings</a></nav>'
             f'{body}</main></body></html>')
 
