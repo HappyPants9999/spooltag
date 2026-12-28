@@ -8,7 +8,8 @@ Tag routes (opened by tapping an NFC tag; never need a login)
   GET  /l/{location}              storage tag          e.g. /l/dry-box-1
 A spool scan pairs with a tool or storage scan from the same phone (browser cookie), in either
 order, within the scan timeout set in Settings. A scan URL opened by another website instead of
-a tag shows a confirm page (POST to the same URL) instead of acting; see websec.py.
+a tag shows a confirm page (POST to the same URL) instead of acting; "?trust=1" on that POST turns
+the page off for this browser. See websec.py.
 
 Pages
   GET  /                          every printer's tools, storage, recent scans
@@ -42,9 +43,9 @@ from .config import LABEL_SIZES, Settings, load_settings, split_hosts, valid_tim
 from .netguard import GuardedTransport, Resolver, check_url, system_resolve, url_shape_error
 from .service import Service
 from .store import BAMBUDDY, KLIPPER, SLUG_RE, Location, Printer, Store, slugify
-from .websec import (DEVICE_COOKIE, SECURITY_HEADERS, UNSAFE_METHODS, device_id, existing_device_id,
-                     host_allowed, host_only, is_https, is_ip, is_top_level_navigation, scan_is_direct,
-                     unsafe_request_allowed)
+from .websec import (DEVICE_COOKIE, SECURITY_HEADERS, TRUST_COOKIE, UNSAFE_METHODS, device_id,
+                     existing_device_id, host_allowed, host_only, is_https, is_ip, is_top_level_navigation,
+                     scan_is_direct, scan_is_trusted, unsafe_request_allowed)
 
 # Favicon / web-app icon files bundled in app/static/ and served from the site root. A fixed list,
 # read once at start-up: no directory listing, no paths from the request.
@@ -140,6 +141,10 @@ def create_app(settings: Optional[Settings] = None,
             if getattr(request.state, "new_device", False):
                 response.set_cookie(DEVICE_COOKIE, request.state.device, max_age=400 * 86400, httponly=True,
                                     samesite="lax", secure=is_https(request), path="/")
+            if (request.method == "POST" and request.query_params.get("trust") == "1"
+                    and request.url.path.startswith(("/s/", "/t/", "/l/")) and response.status_code == 200):
+                response.set_cookie(TRUST_COOKIE, "1", max_age=400 * 86400, httponly=True,
+                                    samesite="lax", secure=is_https(request), path="/")
         for name, value in SECURITY_HEADERS.items():
             response.headers.setdefault(name, value)
         if response.headers.get("content-type", "").startswith("text/html"):
@@ -201,7 +206,7 @@ def create_app(settings: Optional[Settings] = None,
 
     def scan_guard(request: Request, what: str) -> Optional[Response]:
         """None if this GET scan may act now; otherwise a confirm page or a refusal."""
-        if scan_is_direct(request):
+        if scan_is_direct(request) or scan_is_trusted(request):
             return None
         if not is_top_level_navigation(request):
             return PlainTextResponse("Scan links only work when opened directly.", 403)

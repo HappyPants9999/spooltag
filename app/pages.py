@@ -495,12 +495,13 @@ def settings(general: Settings, printers: list[Printer], locations: list[Locatio
 
 
 def confirm_scan(what: str, action: str) -> str:
-    """Shown instead of acting when a scan URL was opened by another website, not by a tag."""
+    """Shown instead of acting when the browser can't tell a tag tap from a link on another website."""
     return page("Confirm scan", f'<h1>Confirm this scan?</h1><div class="card">'
-                f'<p style="margin-top:0">This link was opened from another website or app page, not by tapping '
-                f'a tag, so nothing has been changed yet.</p><div class="big">{escape(what)}</div>'
+                f'<p style="margin-top:0">Your browser reports this as a link from outside spooltag. Newer Android '
+                f'phones say that for every tag tap. Nothing has been changed yet.</p><div class="big">{escape(what)}</div>'
                 f'<form method="post" action="{escape(action)}" style="margin-top:10px">'
-                f'<button class="primary">Yes, scan it</button></form>'
+                f'<button class="primary" formaction="{escape(action)}?trust=1">Scan, and don\'t ask again on this '
+                f'phone</button> <button>Scan just this once</button></form>'
                 f'<p class="dim">If you didn\'t mean to scan anything, just close this page.</p></div>')
 
 

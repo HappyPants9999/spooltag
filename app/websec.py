@@ -2,12 +2,17 @@
 security headers, and the per-device scan cookie.
 
 Why fetch metadata rather than tokens for scans: an NFC tag holds a fixed URL, so it can't carry
-a token. A tag tap (Android Chrome via the NFC intent, iOS Safari from the tag notification), a
+a token. A tag tap (Android Chrome before Android 16, iOS Safari from the tag notification), a
 QR scan, a bookmark or a typed URL is a browser-initiated navigation: `Sec-Fetch-Site: none`.
 A request a website causes - an <img>, fetch(), a link, a redirect, window.open - is `same-site`
 or `cross-site`. Only `none` and `same-origin` may act at once; anything else gets a confirm page
 (navigations) or a 403 (everything else). Browsers too old to send fetch metadata (before
 Chrome 76 / Safari 16.4) fall back to the Referer and Origin headers.
+
+Newer Android versions open a tag's URL as an ordinary link, and Chrome then reports `cross-site`,
+the same as for a link on a website. The confirm page can therefore be turned off per browser
+("don't ask again on this phone": TRUST_COOKIE). A page that names itself in the Referer still
+gets the confirm page, and hidden requests (images, fetch, frames) are still refused.
 """
 import ipaddress
 import re
@@ -33,6 +38,7 @@ SECURITY_HEADERS = {
 }
 
 DEVICE_COOKIE = "spooltag_device"
+TRUST_COOKIE = "spooltag_trust"
 DEVICE_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 
 
@@ -97,6 +103,14 @@ def scan_is_direct(request: Request) -> bool:
     if referer:
         return _netloc(referer) == _own_netloc(request)
     return True
+
+
+def scan_is_trusted(request: Request) -> bool:
+    """This browser chose "don't ask again", and no website is named as where the link came from."""
+    if request.cookies.get(TRUST_COOKIE) != "1" or not is_top_level_navigation(request):
+        return False
+    referer = request.headers.get("referer", "")
+    return not referer.lower().startswith(("http://", "https://"))
 
 
 def is_top_level_navigation(request: Request) -> bool:
